@@ -63,3 +63,31 @@ Pour autoriser des personnes de confiance à proposer des fiches **sans pouvoir 
 2. Invite tes sous-admins dans **Settings → Collaborators** (rôle **Write** ou via un fork).
 3. Ils utilisent exactement la même page **`/admin`** sur ton site : leurs fiches arrivent dans ton onglet **Validations**.
 4. Tu vérifies (le robot CI vérifie automatiquement le build et la sécurité) et tu cliques **« Valider & Publier »** en 1 tap depuis ton téléphone.
+
+---
+
+## 5. Mode Test privé (branche `dev`)
+
+Le dépôt fonctionne avec **2 branches** bien séparées :
+- **`main` (Production)** : le site public (`https://dbclem.github.io/ptsi-hub/`), où tu ajoutes tes vrais cours via `/admin`.
+- **`dev` (Mode Test privé)** : ton bac à sable pour tester de nouvelles fonctionnalités ou du design sans rien casser en ligne.
+
+### Tester en conditions réelles (PC + téléphone sur ton Wi-Fi)
+1. Passe sur la branche `dev` :
+   ```powershell
+   git checkout dev
+   ```
+2. Lance le mode test privé :
+   - **Rapide (rechargement à chaud) :** `npm run test:dev`
+   - **Conditions réelles (version compilée identique à la production) :** `npm run test:site`
+3. Le terminal affiche deux adresses accessibles uniquement sur ton réseau local :
+   - `http://localhost:...` pour ton PC,
+   - `http://192.168.x.x:...` pour ton téléphone (sur le même Wi-Fi, invisible depuis internet).
+4. En mode test, un bandeau **MODE TEST PRIVÉ** s'affiche en haut et `/admin` cible automatiquement la branche `dev` (impossible de modifier `main` par erreur).
+
+### Passer une fonctionnalité validée en production (`dev → main`)
+1. Pousse tes essais validés sur `dev` (`git push origin dev`) : la CI vérifie automatiquement le build sans déployer.
+2. Sur GitHub, ouvre une **Pull Request `dev → main`** et clique **Merge** :
+   - Les nouvelles fonctionnalités arrivent sur le site public en ~1 minute,
+   - Tous les cours déjà publiés sur `main` via `/admin` sont conservés automatiquement.
+3. Après la fusion, resynchronise `dev` avec `main` (`git checkout dev && git merge main`) pour repartir à jour.

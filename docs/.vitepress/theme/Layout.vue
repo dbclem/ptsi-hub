@@ -7,6 +7,9 @@ import { GITHUB_CONFIG } from '../site-meta'
 const { Layout } = DefaultTheme
 const { isDark, frontmatter, page } = useData()
 
+declare const __PTSI_TEST_MODE__: boolean
+const isTestMode = typeof __PTSI_TEST_MODE__ !== 'undefined' && __PTSI_TEST_MODE__
+
 const sidebarCollapsed = ref(false)
 const showBackToTop = ref(false)
 
@@ -73,6 +76,7 @@ watch(isDark, (dark) => {
 })
 
 onMounted(() => {
+  document.documentElement.classList.toggle('is-test-mode', isTestMode)
   try {
     sidebarCollapsed.value = sessionStorage.getItem('ptsi-hub-sidebar-collapsed') === 'true'
   } catch {
@@ -93,6 +97,12 @@ onUnmounted(() => {
 
 <template>
   <Layout>
+    <template v-if="isTestMode" #layout-top>
+      <div class="test-mode-banner" role="status">
+        MODE TEST PRIVÉ · branche <code>dev</code> (local &amp; Wi-Fi uniquement — ne modifie pas le site public)
+      </div>
+    </template>
+
     <template #nav-bar-content-before>
       <button
         type="button"

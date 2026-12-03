@@ -23,6 +23,10 @@ interface PullRequestItem {
 const STORAGE_KEY = 'ptsi-hub-admin-session'
 const ALLOWED_SUBJECTS = new Set<string>(SUBJECTS.map((s) => s.id))
 
+declare const __PTSI_TEST_MODE__: boolean
+const isTestMode = typeof __PTSI_TEST_MODE__ !== 'undefined' && __PTSI_TEST_MODE__
+const defaultBranch = isTestMode ? 'dev' : (GITHUB_CONFIG.branch as string)
+
 const activeTab = ref<AdminTab>('editor')
 const connecting = ref(false)
 const busy = ref(false)
@@ -32,7 +36,7 @@ const statusKind = ref<'info' | 'success' | 'error'>('info')
 const auth = reactive({
   owner: GITHUB_CONFIG.owner as string,
   repo: GITHUB_CONFIG.repo as string,
-  branch: GITHUB_CONFIG.branch as string,
+  branch: defaultBranch,
   token: '',
   connected: false,
   username: '',
@@ -621,7 +625,8 @@ onMounted(() => {
       const saved = JSON.parse(raw) as Partial<typeof auth>
       if (saved.owner) auth.owner = saved.owner
       if (saved.repo) auth.repo = saved.repo
-      if (saved.branch) auth.branch = saved.branch
+      // En mode test, force la branche dev par sécurité pour ne jamais toucher main par erreur
+      auth.branch = isTestMode ? 'dev' : (saved.branch || defaultBranch)
       if (saved.token) {
         auth.token = saved.token
         void connect()

@@ -1,6 +1,8 @@
-name: Vérification qualité & build (Pull Requests)
+name: Vérification qualité & build (dev & Pull Requests)
 
 on:
+  push:
+    branches: [dev]
   pull_request:
     branches: [main]
 

@@ -2,6 +2,7 @@ import { defineConfig, type DefaultTheme } from 'vitepress'
 import { discoverSubjects } from './subjects.mts'
 
 const base = process.env.VITEPRESS_BASE || '/'
+const isTestMode = process.env.VITE_TEST_MODE === 'true'
 const discoveredSubjects = discoverSubjects()
 
 const sidebar: DefaultTheme.SidebarItem[] = [
@@ -39,6 +40,12 @@ export default defineConfig({
 
   markdown: {
     math: true
+  },
+
+  vite: {
+    define: {
+      __PTSI_TEST_MODE__: JSON.stringify(isTestMode)
+    }
   },
 
   // Injecte automatiquement les chapitres sur les index matières et borne Précédent / Suivant par matière
