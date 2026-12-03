@@ -1,0 +1,33 @@
+name: Signaler une erreur sur une fiche
+description: Signaler une faute de frappe, une formule inexacte ou un problème sur un simulateur.
+title: "[Erreur fiche] "
+labels: ["correction"]
+body:
+  - type: input
+    id: fiche
+    attributes:
+      label: Fiche concernée
+      description: Nom ou chemin de la fiche (pré-rempli automatiquement depuis le site).
+      placeholder: docs/physique/chapitre-1.md
+    validations:
+      required: true
+
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type de problème
+      options:
+        - Erreur mathématique / physique / formule LaTeX
+        - Faute de frappe ou clarté
+        - Bug sur un simulateur interactif
+        - Lien cassé ou affichage
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Description du problème
+      description: Indique la section concernée et, si possible, la correction proposée.
+    validations:
+      required: true
