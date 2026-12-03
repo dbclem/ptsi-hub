@@ -4,4 +4,6 @@ aside: false
 lastUpdated: false
 ---
 
-<AdminPanel />
+<ClientOnly>
+  <AdminPanel />
+</ClientOnly>

@@ -1,5 +1,6 @@
 import { defineConfig, type DefaultTheme } from 'vitepress'
 import { discoverSubjects } from './subjects.mts'
+import { localAdminSyncPlugin } from './local-admin-plugin.mts'
 
 const base = process.env.VITEPRESS_BASE || '/'
 const isTestMode = process.env.VITE_TEST_MODE === 'true'
@@ -45,7 +46,8 @@ export default defineConfig({
   vite: {
     define: {
       __PTSI_TEST_MODE__: JSON.stringify(isTestMode)
-    }
+    },
+    plugins: [localAdminSyncPlugin()]
   },
 
   // Injecte automatiquement les chapitres sur les index matières et borne Précédent / Suivant par matière
@@ -58,7 +60,9 @@ export default defineConfig({
       return
     }
 
-    const matchingSubjectIndex = discoveredSubjects.find((s) => s.link === currentLink)
+    const subjectsSnapshot = process.env.NODE_ENV === 'production' ? discoveredSubjects : discoverSubjects()
+
+    const matchingSubjectIndex = subjectsSnapshot.find((s) => s.link === currentLink)
     if (matchingSubjectIndex) {
       pageData.frontmatter.prev = false
       pageData.frontmatter.next = false
@@ -66,7 +70,7 @@ export default defineConfig({
       return
     }
 
-    for (const subject of discoveredSubjects) {
+    for (const subject of subjectsSnapshot) {
       const idx = subject.items.findIndex((item) => item.link === currentLink)
       if (idx !== -1) {
         pageData.frontmatter.prev = idx > 0

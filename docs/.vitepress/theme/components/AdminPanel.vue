@@ -1,14 +1,24 @@
-<script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+<script lang="ts">
+import { reactive, ref } from 'vue'
 import { GITHUB_CONFIG, SUBJECTS, type SubjectDefinition } from '../../site-meta'
 
 type AdminTab = 'editor' | 'chapters' | 'reviews' | 'settings'
+type StatusScope = 'auth' | 'editor' | 'chapters' | 'reviews' | 'settings'
+type DeployState = 'idle' | 'running' | 'ready' | 'failed'
 
 interface RemoteChapterFile {
   name: string
   path: string
   sha: string
   slug: string
+  title: string
+  order: number
+}
+
+interface CachedChapterMeta {
+  title: string
+  order: number
+  body: string
 }
 
 interface PullRequestItem {
@@ -21,17 +31,18 @@ interface PullRequestItem {
 }
 
 const STORAGE_KEY = 'ptsi-hub-admin-session'
+const LOCAL_RELOAD_STATE_KEY = 'ptsi-hub-admin-local-state'
 const ALLOWED_SUBJECTS = new Set<string>(SUBJECTS.map((s) => s.id))
 
 declare const __PTSI_TEST_MODE__: boolean
 const isTestMode = typeof __PTSI_TEST_MODE__ !== 'undefined' && __PTSI_TEST_MODE__
+const isLocalDevServer = import.meta.env.DEV
 const defaultBranch = isTestMode ? 'dev' : (GITHUB_CONFIG.branch as string)
 
+// État partagé en mémoire tant que l'onglet navigateur reste ouvert
 const activeTab = ref<AdminTab>('editor')
-const connecting = ref(false)
-const busy = ref(false)
-const statusMessage = ref('')
-const statusKind = ref<'info' | 'success' | 'error'>('info')
+const chapterMetaCache = new Map<string, CachedChapterMeta>()
+let sessionBootstrapped = false
 
 const auth = reactive({
   owner: GITHUB_CONFIG.owner as string,
@@ -50,6 +61,8 @@ const editor = reactive({
   slug: '',
   slugTouched: false,
   order: 1,
+  orderTouched: false,
+  editingPath: '',
   content: '',
   simFilename: '',
   simHtml: '',
@@ -58,11 +71,127 @@ const editor = reactive({
 
 const selectedManageSubject = ref<SubjectDefinition['id']>('physique')
 const remoteChapters = ref<RemoteChapterFile[]>([])
+const openPrs = ref<PullRequestItem[]>([])
+</script>
+
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, watch } from 'vue'
+import { withBase } from 'vitepress'
+
+const connecting = ref(false)
+const restoringSession = ref(false)
+const busy = ref(false)
+
+const statusMessage = ref('')
+const statusKind = ref<'info' | 'success' | 'error'>('info')
+const statusScope = ref<StatusScope>('editor')
+const showDeployTracker = ref(false)
+const deployState = ref<DeployState>('idle')
+const deployElapsedSec = ref(0)
+
 const loadingChapters = ref(false)
 const pendingDeletePath = ref('')
-
-const openPrs = ref<PullRequestItem[]>([])
 const loadingPrs = ref(false)
+
+let deployPollTimer: ReturnType<typeof setInterval> | null = null
+
+function stopDeployPolling() {
+  if (deployPollTimer !== null) {
+    clearInterval(deployPollTimer)
+    deployPollTimer = null
+  }
+}
+
+function hydrateSavedSessionSync(): 'connected' | 'needs-verify' | 'none' {
+  if (auth.connected) return 'connected'
+  if (typeof window === 'undefined') return 'none'
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      const saved = JSON.parse(raw) as Partial<typeof auth>
+      if (saved.owner) auth.owner = saved.owner
+      if (saved.repo) auth.repo = saved.repo
+      auth.branch = isTestMode ? 'dev' : (saved.branch || defaultBranch)
+
+      if (saved.token) {
+        auth.token = saved.token
+        if (saved.username) {
+          auth.username = saved.username
+          auth.isAdmin = Boolean(saved.isAdmin)
+          auth.canPush = Boolean(saved.canPush ?? saved.isAdmin)
+          auth.connected = true
+          editor.publishMode = auth.isAdmin ? 'direct' : 'pr'
+          return 'connected'
+        }
+        if (!isLocalDevServer) {
+          return 'needs-verify'
+        }
+      }
+    }
+  } catch {
+    // Stockage local indisponible
+  }
+
+  // En serveur de dev local (npm run test:dev), accès direct immédiat aux fichiers locaux docs/
+  if (isLocalDevServer) {
+    auth.username = auth.username || 'local-dev'
+    auth.branch = 'dev'
+    auth.isAdmin = true
+    auth.canPush = true
+    auth.connected = true
+    editor.publishMode = 'direct'
+    return 'connected'
+  }
+
+  return 'none'
+}
+
+function restorePostReloadLocalState() {
+  if (typeof window === 'undefined') return
+  try {
+    const raw = sessionStorage.getItem(LOCAL_RELOAD_STATE_KEY)
+    if (!raw) return
+    sessionStorage.removeItem(LOCAL_RELOAD_STATE_KEY)
+    const parsed = JSON.parse(raw) as {
+      tab?: AdminTab
+      subject?: SubjectDefinition['id']
+      message?: string
+      scope?: StatusScope
+    }
+    if (parsed.tab) activeTab.value = parsed.tab
+    if (parsed.subject && ALLOWED_SUBJECTS.has(parsed.subject)) {
+      selectedManageSubject.value = parsed.subject
+      editor.subject = parsed.subject
+    }
+    if (parsed.message) {
+      statusMessage.value = parsed.message
+      statusKind.value = 'success'
+      statusScope.value = parsed.scope || activeTab.value
+    }
+  } catch {
+    // Ignorer
+  }
+}
+
+function savePostReloadLocalState(payload: {
+  tab: AdminTab
+  subject: SubjectDefinition['id']
+  message: string
+  scope: StatusScope
+}) {
+  try {
+    sessionStorage.setItem(LOCAL_RELOAD_STATE_KEY, JSON.stringify(payload))
+  } catch {
+    // Ignorer
+  }
+}
+
+const initialSessionState = hydrateSavedSessionSync()
+if (initialSessionState === 'needs-verify') {
+  restoringSession.value = true
+}
+restorePostReloadLocalState()
 
 const repoFullName = computed(() =>
   auth.owner && auth.repo ? `${auth.owner}/${auth.repo}` : ''
@@ -70,6 +199,20 @@ const repoFullName = computed(() =>
 
 const actionsUrl = computed(() =>
   repoFullName.value ? `https://github.com/${repoFullName.value}/actions` : ''
+)
+
+const hasEditorDraft = computed(() =>
+  Boolean(
+    editor.editingPath ||
+      editor.title.trim() ||
+      editor.content.trim() ||
+      editor.simHtml.trim() ||
+      editor.simFilename.trim()
+  )
+)
+
+const selectedSubjectLabel = computed(
+  () => SUBJECTS.find((s) => s.id === selectedManageSubject.value)?.label || selectedManageSubject.value
 )
 
 const simSecurityIssues = computed(() => {
@@ -87,9 +230,82 @@ const simSecurityIssues = computed(() => {
   return issues
 })
 
-function setStatus(message: string, kind: 'info' | 'success' | 'error' = 'info') {
+function setStatus(
+  message: string,
+  kind: 'info' | 'success' | 'error' = 'info',
+  scope: StatusScope = activeTab.value,
+  withDeploy = false
+) {
   statusMessage.value = message
   statusKind.value = kind
+  statusScope.value = scope
+  showDeployTracker.value = withDeploy
+  if (!withDeploy) {
+    stopDeployPolling()
+    deployState.value = 'idle'
+  }
+}
+
+function clearStatus() {
+  statusMessage.value = ''
+  showDeployTracker.value = false
+  stopDeployPolling()
+  deployState.value = 'idle'
+}
+
+function reloadSiteWithFreshData() {
+  const url = new URL(window.location.href)
+  url.searchParams.set('sync', Date.now().toString(36))
+  window.location.replace(url.toString())
+}
+
+function startDeployPolling() {
+  stopDeployPolling()
+  if (isLocalDevServer || auth.branch !== 'main' || !auth.owner || !auth.repo) {
+    deployState.value = 'idle'
+    return
+  }
+
+  deployState.value = 'running'
+  deployElapsedSec.value = 0
+  const startedAt = Date.now()
+
+  deployPollTimer = setInterval(async () => {
+    deployElapsedSec.value = Math.round((Date.now() - startedAt) / 1000)
+
+    // Laisse 4 secondes à GitHub pour enregistrer le nouveau workflow run
+    if (deployElapsedSec.value < 4) return
+
+    if (deployElapsedSec.value > 180) {
+      stopDeployPolling()
+      return
+    }
+
+    try {
+      const data = await githubApi<{
+        workflow_runs?: Array<{ status: string; conclusion: string | null; created_at: string }>
+      }>(
+        `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/actions/workflows/deploy.yml/runs?per_page=1`
+      )
+      const latest = data.workflow_runs?.[0]
+      if (!latest) return
+
+      const runCreatedMs = Date.parse(latest.created_at)
+      // S'assure qu'on regarde bien le déploiement déclenché récemment (tolérance d'horloge 30s)
+      if (Number.isFinite(runCreatedMs) && runCreatedMs < startedAt - 30000) {
+        return
+      }
+
+      if (latest.status === 'completed') {
+        stopDeployPolling()
+        deployState.value = latest.conclusion === 'success' ? 'ready' : 'failed'
+      } else {
+        deployState.value = 'running'
+      }
+    } catch {
+      // Silencieux en cas d'erreur réseau ponctuelle
+    }
+  }, 5000)
 }
 
 function slugify(input: string): string {
@@ -100,6 +316,13 @@ function slugify(input: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64)
+}
+
+function humanizeSlug(slug: string): string {
+  return slug
+    .split('-')
+    .map((part) => (part ? part[0].toUpperCase() + part.slice(1) : ''))
+    .join(' ')
 }
 
 function encodeUtf8Base64(text: string): string {
@@ -164,7 +387,10 @@ function saveSession() {
         owner: auth.owner.trim(),
         repo: auth.repo.trim(),
         branch: auth.branch.trim() || 'main',
-        token: auth.token.trim()
+        token: auth.token.trim(),
+        username: auth.username,
+        isAdmin: auth.isAdmin,
+        canPush: auth.canPush
       })
     )
   } catch {
@@ -172,35 +398,79 @@ function saveSession() {
   }
 }
 
-function clearSession() {
-  auth.connected = false
+function clearSession(reason = 'Session déconnectée et jeton effacé de cet appareil.', kind: 'info' | 'error' = 'info') {
+  stopDeployPolling()
   auth.token = ''
-  auth.username = ''
-  auth.isAdmin = false
-  auth.canPush = false
-  remoteChapters.value = []
+  sessionBootstrapped = false
+  restoringSession.value = false
   openPrs.value = []
+
   try {
     localStorage.removeItem(STORAGE_KEY)
   } catch {
     // Ignorer
   }
-  setStatus('Session déconnectée et jeton effacé de cet appareil.', 'info')
+
+  if (isLocalDevServer) {
+    auth.username = 'local-dev'
+    auth.isAdmin = true
+    auth.canPush = true
+    auth.connected = true
+    setStatus('Jeton GitHub effacé. En mode dev local, l’édition directe du dossier docs/ reste active.', 'info', 'settings')
+    return
+  }
+
+  auth.connected = false
+  auth.username = ''
+  auth.isAdmin = false
+  auth.canPush = false
+  remoteChapters.value = []
+  activeTab.value = 'editor'
+  setStatus(reason, kind, 'auth')
+}
+
+async function localAdminApi<T>(queryOrInit: string | Record<string, unknown>): Promise<T> {
+  const endpoint = withBase('/__ptsi_local_admin')
+  const response = typeof queryOrInit === 'string'
+    ? await fetch(`${endpoint}${queryOrInit}`, { cache: 'no-store' })
+    : await fetch(endpoint, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(queryOrInit)
+      })
+
+  const data = (await response.json()) as T & { error?: string }
+  if (!response.ok) {
+    throw new Error(data.error || `Erreur locale HTTP ${response.status}`)
+  }
+  return data
 }
 
 async function githubApi<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json',
+    'X-GitHub-Api-Version': '2022-11-28',
+    ...(options.body ? { 'Content-Type': 'application/json' } : {})
+  }
+  if (auth.token.trim()) {
+    headers.Authorization = `Bearer ${auth.token.trim()}`
+  }
+
   const response = await fetch(`https://api.github.com${endpoint}`, {
     ...options,
+    cache: 'no-store',
     headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${auth.token.trim()}`,
-      'X-GitHub-Api-Version': '2022-11-28',
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(options.headers || {})
+      ...headers,
+      ...((options.headers as Record<string, string>) || {})
     }
   })
 
   if (!response.ok) {
+    if (response.status === 401 && auth.connected && !isLocalDevServer) {
+      clearSession('Ton jeton d’accès GitHub a expiré ou a été révoqué. Reconnecte-toi.', 'error')
+      throw new Error('Jeton GitHub expiré ou invalide')
+    }
     let detail = `Erreur HTTP ${response.status}`
     try {
       const errJson = (await response.json()) as { message?: string }
@@ -217,17 +487,56 @@ async function githubApi<T>(endpoint: string, options: RequestInit = {}): Promis
   return (await response.json()) as T
 }
 
+async function suggestNextOrderForSubject(subjectId: SubjectDefinition['id']) {
+  if (!auth.connected || editor.editingPath || editor.orderTouched) return
+
+  if (isLocalDevServer) {
+    try {
+      const res = await localAdminApi<{ chapters: RemoteChapterFile[] }>(
+        `?subject=${encodeURIComponent(subjectId)}`
+      )
+      if (!editor.editingPath && !editor.orderTouched) {
+        editor.order = res.chapters.length + 1
+      }
+    } catch {
+      // Ignorer
+    }
+    return
+  }
+
+  try {
+    const items = await githubApi<Array<{ name: string; type: string }>>(
+      `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/contents/docs/${subjectId}?ref=${encodeURIComponent(auth.branch)}`
+    )
+    const count = items.filter(
+      (item) => item.type === 'file' && item.name.endsWith('.md') && item.name.toLowerCase() !== 'index.md'
+    ).length
+    if (!editor.editingPath && !editor.orderTouched) {
+      editor.order = count + 1
+    }
+  } catch {
+    // Garder la valeur courante en cas d'erreur réseau
+  }
+}
+
+watch(
+  () => editor.subject,
+  (newSubject) => {
+    void suggestNextOrderForSubject(newSubject)
+  }
+)
+
 async function connect() {
   const owner = auth.owner.trim()
   const repo = auth.repo.trim()
   const token = auth.token.trim()
   if (!owner || !repo || !token) {
-    setStatus('Renseigne le propriétaire GitHub, le nom du dépôt et ton jeton d’accès.', 'error')
+    setStatus('Renseigne le propriétaire GitHub, le nom du dépôt et ton jeton d’accès.', 'error', 'auth')
     return
   }
 
   connecting.value = true
-  setStatus('Vérification de la connexion GitHub…', 'info')
+  setStatus('Vérification de la connexion GitHub…', 'info', 'auth')
 
   try {
     const [user, repoInfo] = await Promise.all([
@@ -239,25 +548,45 @@ async function connect() {
 
     auth.owner = owner
     auth.repo = repo
-    auth.branch = auth.branch.trim() || repoInfo.default_branch || 'main'
+    auth.branch = isTestMode ? 'dev' : (auth.branch.trim() || repoInfo.default_branch || 'main')
     auth.username = user.login
     auth.isAdmin = Boolean(repoInfo.permissions?.admin)
     auth.canPush = Boolean(repoInfo.permissions?.admin || repoInfo.permissions?.push)
     auth.connected = true
+    sessionBootstrapped = true
     editor.publishMode = auth.isAdmin ? 'direct' : 'pr'
     saveSession()
+    clearStatus()
 
-    setStatus(
-      `Connecté en tant que @${auth.username} (${auth.isAdmin ? 'Administrateur' : 'Sous-admin / Contributeur'}).`,
-      'success'
-    )
-    await Promise.all([loadChapters(), loadPullRequests()])
+    await Promise.all([
+      loadChapters(),
+      loadPullRequests(),
+      suggestNextOrderForSubject(editor.subject)
+    ])
   } catch (err) {
-    auth.connected = false
-    setStatus(`Connexion impossible : ${(err as Error).message}`, 'error')
+    if (!isLocalDevServer) {
+      auth.connected = false
+    }
+    setStatus(`Connexion impossible : ${(err as Error).message}`, 'error', 'auth')
   } finally {
     connecting.value = false
+    restoringSession.value = false
   }
+}
+
+function switchTab(tab: AdminTab) {
+  activeTab.value = tab
+  if (tab === 'chapters') {
+    void loadChapters()
+  } else if (tab === 'reviews' && auth.token) {
+    void loadPullRequests()
+  }
+}
+
+function selectManageSubject(subjectId: SubjectDefinition['id']) {
+  if (selectedManageSubject.value === subjectId && remoteChapters.value.length > 0) return
+  selectedManageSubject.value = subjectId
+  void loadChapters()
 }
 
 function onTitleInput() {
@@ -269,6 +598,10 @@ function onTitleInput() {
 function onSlugInput() {
   editor.slugTouched = true
   editor.slug = slugify(editor.slug)
+}
+
+function onOrderInput() {
+  editor.orderTouched = true
 }
 
 async function handleMarkdownFileImport(event: Event) {
@@ -288,6 +621,7 @@ async function handleMarkdownFileImport(event: Event) {
 
   if (parsed.order) {
     editor.order = parsed.order
+    editor.orderTouched = true
   }
 
   if (!editor.slug.trim()) {
@@ -295,7 +629,7 @@ async function handleMarkdownFileImport(event: Event) {
   }
 
   editor.content = parsed.body
-  setStatus(`Fichier « ${file.name} » importé dans l’éditeur.`, 'info')
+  setStatus(`Fichier « ${file.name} » importé dans l’éditeur.`, 'info', 'editor')
   input.value = ''
 }
 
@@ -308,7 +642,7 @@ async function handleSimFileImport(event: Event) {
   const cleanBase = slugify(file.name.replace(/\.html?$/i, '')) || editor.slug || 'simulateur'
   editor.simFilename = `${cleanBase}.html`
   editor.simHtml = text
-  setStatus(`Simulateur « ${file.name} » chargé.`, 'info')
+  setStatus(`Simulateur « ${file.name} » chargé.`, 'info', 'editor')
   input.value = ''
 }
 
@@ -337,7 +671,7 @@ function insertSimIframeIntoMarkdown() {
   ].join('\n')
 
   editor.content = (hasWithBase ? '' : scriptImport) + editor.content.trimEnd() + '\n' + iframeSnippet
-  setStatus(`Bloc iframe sécurisé inséré pour /sims/${editor.simFilename}.`, 'success')
+  setStatus(`Bloc iframe sécurisé inséré pour /sims/${editor.simFilename}.`, 'info', 'editor')
 }
 
 async function getExistingFileSha(filePath: string, branch: string): Promise<string | undefined> {
@@ -369,29 +703,29 @@ async function upsertFileOnBranch(filePath: string, content: string, message: st
 
 async function publishChapter() {
   if (!auth.connected) {
-    setStatus('Connecte-toi d’abord avec ton jeton GitHub.', 'error')
+    setStatus('Connecte-toi d’abord avec ton jeton GitHub.', 'error', 'editor')
     return
   }
 
   if (!ALLOWED_SUBJECTS.has(editor.subject)) {
-    setStatus('Matière non autorisée.', 'error')
+    setStatus('Matière non autorisée.', 'error', 'editor')
     return
   }
 
   const title = editor.title.trim()
   const slug = slugify(editor.slug || title)
   if (!title || !slug) {
-    setStatus('Indique un titre et un identifiant de chapitre valides.', 'error')
+    setStatus('Indique un titre de chapitre valide.', 'error', 'editor')
     return
   }
 
   if (!editor.content.trim()) {
-    setStatus('Le contenu Markdown du chapitre est vide.', 'error')
+    setStatus('Le contenu Markdown du chapitre est vide.', 'error', 'editor')
     return
   }
 
   if (simSecurityIssues.value.length > 0) {
-    setStatus(`Simulateur bloqué pour raison de sécurité : ${simSecurityIssues.value.join(' ')}`, 'error')
+    setStatus(`Simulateur bloqué pour raison de sécurité : ${simSecurityIssues.value.join(' ')}`, 'error', 'editor')
     return
   }
 
@@ -406,22 +740,67 @@ async function publishChapter() {
   }
 
   busy.value = true
+
+  // Mode dev local : écriture directe sur le disque + rafraîchissement instantané du menu et de la matière
+  if (isLocalDevServer) {
+    try {
+      const successMsg = `Chapitre « ${title} » enregistré en local ! Menu latéral et page matière synchronisés.`
+      savePostReloadLocalState({
+        tab: 'editor',
+        subject: editor.subject,
+        message: successMsg,
+        scope: 'editor'
+      })
+
+      await localAdminApi({
+        action: 'upsert',
+        subject: editor.subject,
+        slug,
+        markdown: finalMd,
+        simFilename: editor.simFilename,
+        simHtml: editor.simHtml
+      })
+
+      selectedManageSubject.value = editor.subject
+      editor.editingPath = mdPath
+      editor.slug = slug
+      editor.slugTouched = true
+      setStatus(successMsg, 'success', 'editor', false)
+      await loadChapters()
+    } catch (err) {
+      sessionStorage.removeItem(LOCAL_RELOAD_STATE_KEY)
+      setStatus(`Échec de l’écriture locale : ${(err as Error).message}`, 'error', 'editor')
+    } finally {
+      busy.value = false
+    }
+    return
+  }
+
   const useDirect = auth.isAdmin && editor.publishMode === 'direct'
 
   try {
     if (useDirect) {
-      setStatus('Publication directe sur la branche principale…', 'info')
+      setStatus(`Envoi du chapitre « ${title} » vers GitHub (${auth.branch})…`, 'info', 'editor')
       await upsertFileOnBranch(mdPath, finalMd, `docs(${editor.subject}): ${title}`, auth.branch)
       if (simPath) {
         await upsertFileOnBranch(simPath, editor.simHtml, `feat(sims): ${editor.simFilename}`, auth.branch)
       }
+
+      selectedManageSubject.value = editor.subject
+      editor.editingPath = mdPath
+      editor.slug = slug
+      editor.slugTouched = true
+
       setStatus(
-        `Chapitre « ${title} » publié ! Le site se met à jour automatiquement en ~1 minute.`,
-        'success'
+        `Chapitre « ${title} » publié sur GitHub (${auth.branch}) !`,
+        'success',
+        'editor',
+        true
       )
-      await loadChapters()
+      startDeployPolling()
+      void loadChapters()
     } else {
-      setStatus('Création d’une proposition pour validation administrateur…', 'info')
+      setStatus('Création d’une proposition pour validation administrateur…', 'info', 'editor')
       const baseRef = await githubApi<{ object: { sha: string } }>(
         `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/git/ref/heads/${encodeURIComponent(auth.branch)}`
       )
@@ -456,15 +835,44 @@ async function publishChapter() {
       )
 
       setStatus(
-        `Proposition #${pr.number} envoyée pour validation administrateur !`,
-        'success'
+        `Proposition #${pr.number} envoyée dans l’onglet Validations !`,
+        'success',
+        'editor',
+        false
       )
-      await loadPullRequests()
+      void loadPullRequests()
     }
   } catch (err) {
-    setStatus(`Échec de l’opération : ${(err as Error).message}`, 'error')
+    setStatus(`Échec de l’opération : ${(err as Error).message}`, 'error', 'editor')
   } finally {
     busy.value = false
+  }
+}
+
+async function fetchChapterMeta(item: { name: string; path: string; sha: string }): Promise<CachedChapterMeta> {
+  const cached = chapterMetaCache.get(item.sha)
+  if (cached) return cached
+
+  const slug = item.name.replace(/\.md$/, '')
+  try {
+    const data = await githubApi<{ content: string }>(
+      `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/contents/${item.path}?ref=${encodeURIComponent(auth.branch)}`
+    )
+    const decoded = decodeUtf8Base64(data.content)
+    const parsed = parseMarkdownInput(decoded)
+    const meta: CachedChapterMeta = {
+      title: parsed.title || humanizeSlug(slug),
+      order: parsed.order ?? 999,
+      body: parsed.body
+    }
+    chapterMetaCache.set(item.sha, meta)
+    return meta
+  } catch {
+    return {
+      title: humanizeSlug(slug),
+      order: 999,
+      body: ''
+    }
   }
 }
 
@@ -473,22 +881,62 @@ async function loadChapters() {
   loadingChapters.value = true
   pendingDeletePath.value = ''
 
+  if (isLocalDevServer) {
+    try {
+      const data = await localAdminApi<{
+        chapters: Array<RemoteChapterFile & { body: string }>
+      }>(`?subject=${encodeURIComponent(selectedManageSubject.value)}`)
+
+      for (const ch of data.chapters) {
+        chapterMetaCache.set(ch.sha, {
+          title: ch.title,
+          order: ch.order,
+          body: ch.body
+        })
+      }
+
+      remoteChapters.value = data.chapters.map(({ body: _b, ...rest }) => rest)
+    } catch (err) {
+      remoteChapters.value = []
+      setStatus(`Impossible de lire les chapitres locaux : ${(err as Error).message}`, 'error', 'chapters')
+    } finally {
+      loadingChapters.value = false
+    }
+    return
+  }
+
   try {
     const items = await githubApi<Array<{ name: string; path: string; sha: string; type: string }>>(
       `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/contents/docs/${selectedManageSubject.value}?ref=${encodeURIComponent(auth.branch)}`
     )
-    remoteChapters.value = items
-      .filter((item) => item.type === 'file' && item.name.endsWith('.md') && item.name.toLowerCase() !== 'index.md')
-      .map((item) => ({
-        name: item.name,
-        path: item.path,
-        sha: item.sha,
-        slug: item.name.replace(/\.md$/, '')
-      }))
-      .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
+    const mdItems = items.filter(
+      (item) => item.type === 'file' && item.name.endsWith('.md') && item.name.toLowerCase() !== 'index.md'
+    )
+
+    const enriched = await Promise.all(
+      mdItems.map(async (item) => {
+        const slug = item.name.replace(/\.md$/, '')
+        const meta = await fetchChapterMeta(item)
+        return {
+          name: item.name,
+          path: item.path,
+          sha: item.sha,
+          slug,
+          title: meta.title,
+          order: meta.order
+        }
+      })
+    )
+
+    enriched.sort((a, b) => {
+      if (a.order !== b.order) return a.order - b.order
+      return a.title.localeCompare(b.title, 'fr')
+    })
+
+    remoteChapters.value = enriched
   } catch (err) {
     remoteChapters.value = []
-    setStatus(`Impossible de lister les chapitres : ${(err as Error).message}`, 'error')
+    setStatus(`Impossible de lister les chapitres : ${(err as Error).message}`, 'error', 'chapters')
   } finally {
     loadingChapters.value = false
   }
@@ -497,25 +945,36 @@ async function loadChapters() {
 async function editRemoteChapter(file: RemoteChapterFile) {
   busy.value = true
   try {
-    const data = await githubApi<{ content: string }>(
-      `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/contents/${file.path}?ref=${encodeURIComponent(auth.branch)}`
-    )
-    const decoded = decodeUtf8Base64(data.content)
-    const parsed = parseMarkdownInput(decoded)
+    let body = chapterMetaCache.get(file.sha)?.body
+    let title = file.title
+    let order = file.order === 999 ? 1 : file.order
+
+    if (body === undefined && !isLocalDevServer) {
+      const data = await githubApi<{ content: string }>(
+        `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/contents/${file.path}?ref=${encodeURIComponent(auth.branch)}`
+      )
+      const decoded = decodeUtf8Base64(data.content)
+      const parsed = parseMarkdownInput(decoded)
+      title = parsed.title || file.title
+      order = parsed.order || 1
+      body = parsed.body
+    }
 
     editor.subject = selectedManageSubject.value
-    editor.title = parsed.title || file.slug
+    editor.title = title
     editor.slug = file.slug
     editor.slugTouched = true
-    editor.order = parsed.order || 1
-    editor.content = parsed.body
+    editor.order = order
+    editor.orderTouched = true
+    editor.editingPath = file.path
+    editor.content = body || ''
     editor.simFilename = ''
     editor.simHtml = ''
 
+    clearStatus()
     activeTab.value = 'editor'
-    setStatus(`Chapitre « ${editor.title} » chargé dans l’éditeur.`, 'info')
   } catch (err) {
-    setStatus(`Erreur de chargement : ${(err as Error).message}`, 'error')
+    setStatus(`Erreur de chargement : ${(err as Error).message}`, 'error', 'chapters')
   } finally {
     busy.value = false
   }
@@ -523,11 +982,43 @@ async function editRemoteChapter(file: RemoteChapterFile) {
 
 async function confirmDeleteChapter(file: RemoteChapterFile) {
   if (!auth.isAdmin) {
-    setStatus('Seul l’administrateur principal peut supprimer un chapitre.', 'error')
+    setStatus('Seul l’administrateur principal peut supprimer un chapitre.', 'error', 'chapters')
     return
   }
 
   busy.value = true
+
+  if (isLocalDevServer) {
+    try {
+      const msg = `Chapitre « ${file.title} » supprimé ! Menu latéral et page matière mis à jour.`
+      savePostReloadLocalState({
+        tab: 'chapters',
+        subject: selectedManageSubject.value,
+        message: msg,
+        scope: 'chapters'
+      })
+
+      await localAdminApi({
+        action: 'delete',
+        subject: selectedManageSubject.value,
+        slug: file.slug
+      })
+
+      pendingDeletePath.value = ''
+      if (editor.editingPath === file.path) {
+        resetEditor(true)
+      }
+      setStatus(msg, 'success', 'chapters', false)
+      await loadChapters()
+    } catch (err) {
+      sessionStorage.removeItem(LOCAL_RELOAD_STATE_KEY)
+      setStatus(`Suppression locale impossible : ${(err as Error).message}`, 'error', 'chapters')
+    } finally {
+      busy.value = false
+    }
+    return
+  }
+
   try {
     await githubApi(
       `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/contents/${file.path}`,
@@ -541,17 +1032,21 @@ async function confirmDeleteChapter(file: RemoteChapterFile) {
       }
     )
     pendingDeletePath.value = ''
-    setStatus(`Chapitre « ${file.slug} » supprimé. Le site se met à jour en ~1 minute.`, 'success')
+    if (editor.editingPath === file.path) {
+      resetEditor(true)
+    }
+    setStatus(`Chapitre « ${file.title} » supprimé sur GitHub.`, 'success', 'chapters', true)
+    startDeployPolling()
     await loadChapters()
   } catch (err) {
-    setStatus(`Suppression impossible : ${(err as Error).message}`, 'error')
+    setStatus(`Suppression impossible : ${(err as Error).message}`, 'error', 'chapters')
   } finally {
     busy.value = false
   }
 }
 
 async function loadPullRequests() {
-  if (!auth.connected) return
+  if (!auth.connected || !auth.token) return
   loadingPrs.value = true
   try {
     openPrs.value = await githubApi<PullRequestItem[]>(
@@ -578,10 +1073,11 @@ async function approveAndMergePr(pr: PullRequestItem) {
         })
       }
     )
-    setStatus(`Proposition #${pr.number} validée et publiée ! Mise en ligne dans ~1 minute.`, 'success')
+    setStatus(`Proposition #${pr.number} validée et publiée !`, 'success', 'reviews', true)
+    startDeployPolling()
     await Promise.all([loadPullRequests(), loadChapters()])
   } catch (err) {
-    setStatus(`Validation impossible : ${(err as Error).message}`, 'error')
+    setStatus(`Validation impossible : ${(err as Error).message}`, 'error', 'reviews')
   } finally {
     busy.value = false
   }
@@ -598,73 +1094,84 @@ async function closePr(pr: PullRequestItem) {
         body: JSON.stringify({ state: 'closed' })
       }
     )
-    setStatus(`Proposition #${pr.number} refusée et fermée.`, 'info')
+    setStatus(`Proposition #${pr.number} refusée et fermée.`, 'info', 'reviews')
     await loadPullRequests()
   } catch (err) {
-    setStatus(`Action impossible : ${(err as Error).message}`, 'error')
+    setStatus(`Action impossible : ${(err as Error).message}`, 'error', 'reviews')
   } finally {
     busy.value = false
   }
 }
 
-function resetEditor() {
+function resetEditor(silent = false) {
   editor.title = ''
   editor.slug = ''
   editor.slugTouched = false
-  editor.order = 1
+  editor.orderTouched = false
+  editor.editingPath = ''
   editor.content = ''
   editor.simFilename = ''
   editor.simHtml = ''
-  setStatus('Éditeur réinitialisé.', 'info')
+  void suggestNextOrderForSubject(editor.subject)
+  if (!silent) {
+    clearStatus()
+  }
 }
 
 onMounted(() => {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const saved = JSON.parse(raw) as Partial<typeof auth>
-      if (saved.owner) auth.owner = saved.owner
-      if (saved.repo) auth.repo = saved.repo
-      // En mode test, force la branche dev par sécurité pour ne jamais toucher main par erreur
-      auth.branch = isTestMode ? 'dev' : (saved.branch || defaultBranch)
-      if (saved.token) {
-        auth.token = saved.token
-        void connect()
-      }
-    }
-  } catch {
-    // Session locale absente ou invalide
+  if (initialSessionState === 'needs-verify') {
+    void connect()
+    return
   }
+
+  if (auth.connected && !sessionBootstrapped) {
+    sessionBootstrapped = true
+    void Promise.all([
+      loadChapters(),
+      auth.token ? loadPullRequests() : Promise.resolve(),
+      suggestNextOrderForSubject(editor.subject)
+    ])
+  }
+})
+
+onUnmounted(() => {
+  stopDeployPolling()
 })
 </script>
 
 <template>
   <div class="admin-shell">
-    <div class="atelier-banner admin-header">
-      <div class="atelier-tag">Administration · PTSI-Hub</div>
-      <h1>Espace de publication</h1>
-      <p>
-        Ajoute, modifie ou valide des chapitres et simulateurs directement depuis ton navigateur ou ton téléphone,
-        sans manipuler de dossiers.
-      </p>
-    </div>
+    <!-- Barre supérieure compacte -->
+    <header class="admin-topbar">
+      <div class="admin-topbar-title">
+        <span class="admin-kicker">
+          PTSI-Hub · {{ isLocalDevServer ? 'Mode local instantané (dev)' : 'En ligne' }}
+        </span>
+        <h1>Administration</h1>
+      </div>
 
-    <div v-if="statusMessage" class="admin-alert" :data-kind="statusKind" role="status">
-      <span>{{ statusMessage }}</span>
-      <a
-        v-if="statusKind === 'success' && actionsUrl"
-        :href="actionsUrl"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="admin-inline-link"
+      <button
+        v-if="auth.connected"
+        type="button"
+        class="admin-profile-chip"
+        :class="{ active: activeTab === 'settings' }"
+        title="Voir mon profil et la déconnexion"
+        @click="switchTab('settings')"
       >
-        Suivre le déploiement →
-      </a>
-    </div>
+        <span class="admin-profile-dot" :data-admin="auth.isAdmin" aria-hidden="true" />
+        <span class="admin-profile-name">@{{ auth.username }}</span>
+        <span class="admin-profile-role">{{ isLocalDevServer ? 'Local (dev)' : auth.isAdmin ? 'Admin' : 'Sous-admin' }}</span>
+      </button>
+    </header>
 
-    <!-- Écran de connexion -->
-    <section v-if="!auth.connected" class="admin-card">
-      <h2>Connexion administrateur / sous-admin</h2>
+    <!-- Restauration silencieuse -->
+    <section v-if="restoringSession" class="admin-card">
+      <p class="admin-muted" style="margin: 0">Ouverture de ta session enregistrée…</p>
+    </section>
+
+    <!-- Écran de connexion (uniquement hors dev local si non connecté) -->
+    <section v-else-if="!auth.connected" class="admin-card">
+      <h2>Connexion à l’espace d’administration</h2>
       <p class="admin-muted">
         Ton jeton d’accès GitHub reste enregistré uniquement sur cet appareil et n’est jamais partagé.
       </p>
@@ -673,7 +1180,7 @@ onMounted(() => {
         <div class="admin-row-2">
           <label class="admin-field">
             <span>Propriétaire GitHub</span>
-            <input v-model="auth.owner" type="text" placeholder="ex. ton-pseudo" autocomplete="username" required />
+            <input v-model="auth.owner" type="text" placeholder="ex. dbclem" autocomplete="username" required />
           </label>
           <label class="admin-field">
             <span>Nom du dépôt</span>
@@ -683,8 +1190,8 @@ onMounted(() => {
 
         <div class="admin-row-2">
           <label class="admin-field">
-            <span>Branche principale</span>
-            <input v-model="auth.branch" type="text" placeholder="main" />
+            <span>Branche cible</span>
+            <input v-model="auth.branch" type="text" placeholder="main" :readonly="isTestMode" />
           </label>
           <label class="admin-field">
             <span>Jeton d’accès GitHub (Fine-grained Token)</span>
@@ -703,37 +1210,33 @@ onMounted(() => {
             {{ connecting ? 'Connexion…' : 'Se connecter' }}
           </button>
         </div>
+
+        <div v-if="statusMessage && statusScope === 'auth'" class="admin-alert" :data-kind="statusKind" role="status">
+          <span>{{ statusMessage }}</span>
+        </div>
       </form>
     </section>
 
-    <!-- Interface connectée -->
+    <!-- Interface connectée structurée en 4 catégories claires -->
     <template v-else>
-      <div class="admin-session-bar">
-        <div class="admin-session-info">
-          <span class="admin-pill" :data-admin="auth.isAdmin">
-            {{ auth.isAdmin ? 'Administrateur' : 'Sous-admin' }}
-          </span>
-          <span><strong>@{{ auth.username }}</strong> · {{ repoFullName }} ({{ auth.branch }})</span>
-        </div>
-        <button type="button" class="admin-btn subtle" @click="clearSession">Déconnexion</button>
-      </div>
-
-      <div class="admin-tabs" role="tablist">
+      <nav class="admin-tabs" role="tablist" aria-label="Sections d'administration">
         <button
           type="button"
           role="tab"
           class="admin-tab"
           :class="{ active: activeTab === 'editor' }"
-          @click="activeTab = 'editor'"
+          :aria-selected="activeTab === 'editor'"
+          @click="switchTab('editor')"
         >
-          + Publier un chapitre
+          {{ editor.editingPath ? 'Modifier le chapitre' : '+ Nouveau chapitre' }}
         </button>
         <button
           type="button"
           role="tab"
           class="admin-tab"
           :class="{ active: activeTab === 'chapters' }"
-          @click="activeTab = 'chapters'; loadChapters()"
+          :aria-selected="activeTab === 'chapters'"
+          @click="switchTab('chapters')"
         >
           Chapitres existants
         </button>
@@ -742,33 +1245,48 @@ onMounted(() => {
           role="tab"
           class="admin-tab"
           :class="{ active: activeTab === 'reviews' }"
-          @click="activeTab = 'reviews'; loadPullRequests()"
+          :aria-selected="activeTab === 'reviews'"
+          @click="switchTab('reviews')"
         >
-          Validations ({{ openPrs.length }})
+          Validations
+          <span v-if="openPrs.length > 0" class="admin-tab-badge">{{ openPrs.length }}</span>
         </button>
         <button
           type="button"
           role="tab"
           class="admin-tab"
           :class="{ active: activeTab === 'settings' }"
-          @click="activeTab = 'settings'"
+          :aria-selected="activeTab === 'settings'"
+          @click="switchTab('settings')"
         >
-          Infos & accès
+          Profil &amp; accès
         </button>
-      </div>
+      </nav>
 
-      <!-- Onglet 1 : Éditeur / Publication -->
+      <!-- Catégorie 1 : Publier ou modifier un chapitre -->
       <section v-if="activeTab === 'editor'" class="admin-card">
         <div class="admin-card-head">
-          <h2>Ajouter ou modifier un chapitre</h2>
-          <button type="button" class="admin-btn subtle" @click="resetEditor">Nouveau brouillon</button>
+          <div>
+            <h2>{{ editor.editingPath ? 'Modifier un chapitre existant' : 'Publier un nouveau chapitre' }}</h2>
+            <p v-if="editor.editingPath" class="admin-edit-indicator">
+              Fichier modifié : <code>{{ editor.editingPath }}</code>
+            </p>
+          </div>
+          <button
+            v-if="hasEditorDraft"
+            type="button"
+            class="admin-btn subtle"
+            @click="resetEditor()"
+          >
+            {{ editor.editingPath ? 'Quitter la modification' : 'Vider les champs' }}
+          </button>
         </div>
 
         <div class="admin-form">
-          <div class="admin-row-3">
+          <div class="admin-row-meta">
             <label class="admin-field">
               <span>Matière</span>
-              <select v-model="editor.subject">
+              <select v-model="editor.subject" :disabled="Boolean(editor.editingPath)">
                 <option v-for="subject in SUBJECTS" :key="subject.id" :value="subject.id">
                   {{ subject.label }}
                 </option>
@@ -776,34 +1294,41 @@ onMounted(() => {
             </label>
 
             <label class="admin-field">
-              <span>Titre du chapitre</span>
+              <span>Numéro du chapitre <small class="admin-hint">(position dans le menu)</small></span>
               <input
-                v-model="editor.title"
-                type="text"
-                placeholder="ex. Oscillateur harmonique"
-                @input="onTitleInput"
+                v-model.number="editor.order"
+                type="number"
+                min="1"
+                max="999"
+                @input="onOrderInput"
               />
-            </label>
-
-            <label class="admin-field">
-              <span>Ordre dans la matière</span>
-              <input v-model.number="editor.order" type="number" min="1" max="999" />
             </label>
           </div>
 
-          <div class="admin-row-2">
+          <label class="admin-field">
+            <span>Titre du chapitre</span>
+            <input
+              v-model="editor.title"
+              type="text"
+              placeholder="ex. Oscillateur harmonique"
+              @input="onTitleInput"
+            />
+          </label>
+
+          <div class="admin-row-2 admin-row-bottom-aligned">
             <label class="admin-field">
-              <span>Identifiant URL (automatique)</span>
+              <span>Identifiant dans l’URL <small class="admin-hint">(généré automatiquement)</small></span>
               <input
                 v-model="editor.slug"
                 type="text"
                 placeholder="ex. oscillateur-harmonique"
+                :readonly="Boolean(editor.editingPath)"
                 @input="onSlugInput"
               />
             </label>
 
             <div class="admin-field">
-              <span>Importer un fichier Markdown (.md)</span>
+              <span>Ou importer un fichier Markdown (.md)</span>
               <label class="admin-file-btn">
                 <input type="file" accept=".md,text/markdown,text/plain" @change="handleMarkdownFileImport" />
                 <span>Choisir un fichier .md</span>
@@ -830,15 +1355,15 @@ onMounted(() => {
               </label>
             </div>
 
-            <div class="admin-row-2">
+            <div class="admin-row-2 admin-row-bottom-aligned">
               <label class="admin-field">
                 <span>Nom du fichier dans /sims/</span>
                 <input v-model="editor.simFilename" type="text" placeholder="ex. oscillateur.html" />
               </label>
-              <div class="admin-field admin-align-end">
+              <div class="admin-field">
                 <button
                   type="button"
-                  class="admin-btn subtle"
+                  class="admin-btn subtle admin-full-btn"
                   :disabled="!editor.simFilename && !editor.slug"
                   @click="insertSimIframeIntoMarkdown"
                 >
@@ -861,72 +1386,168 @@ onMounted(() => {
             </ul>
           </div>
 
-          <div v-if="auth.isAdmin" class="admin-mode-row">
-            <label class="admin-radio">
-              <input v-model="editor.publishMode" type="radio" value="direct" />
-              <span>Publier directement en ligne (~1 min)</span>
-            </label>
-            <label class="admin-radio">
-              <input v-model="editor.publishMode" type="radio" value="pr" />
-              <span>Créer une proposition à valider</span>
-            </label>
-          </div>
+          <!-- Pied de publication + suivi du déploiement tout en bas -->
+          <div class="admin-publish-footer">
+            <div v-if="auth.isAdmin && !isLocalDevServer" class="admin-mode-row">
+              <label class="admin-radio">
+                <input v-model="editor.publishMode" type="radio" value="direct" />
+                <span>Publier directement</span>
+              </label>
+              <label class="admin-radio">
+                <input v-model="editor.publishMode" type="radio" value="pr" />
+                <span>Envoyer dans Validations</span>
+              </label>
+            </div>
 
-          <div class="admin-actions">
-            <button
-              type="button"
-              class="admin-btn primary"
-              :disabled="busy || simSecurityIssues.length > 0"
-              @click="publishChapter"
+            <div class="admin-actions">
+              <button
+                type="button"
+                class="admin-btn primary admin-publish-btn"
+                :disabled="busy || simSecurityIssues.length > 0"
+                @click="publishChapter"
+              >
+                {{
+                  busy
+                    ? 'Enregistrement…'
+                    : isLocalDevServer
+                      ? editor.editingPath
+                        ? 'Enregistrer en local (instantané)'
+                        : 'Publier le chapitre en local (instantané)'
+                      : auth.isAdmin && editor.publishMode === 'direct'
+                        ? editor.editingPath
+                          ? 'Enregistrer les modifications'
+                          : 'Publier le chapitre'
+                        : 'Envoyer pour validation admin'
+                }}
+              </button>
+            </div>
+
+            <!-- Retour d'état & déploiement affichés ici, juste sous le bouton -->
+            <div
+              v-if="statusMessage && statusScope === 'editor'"
+              class="admin-alert"
+              :data-kind="statusKind"
+              role="status"
             >
-              {{
-                busy
-                  ? 'Envoi en cours…'
-                  : auth.isAdmin && editor.publishMode === 'direct'
-                    ? 'Publier le chapitre'
-                    : 'Envoyer pour validation admin'
-              }}
-            </button>
+              <div class="admin-alert-body">
+                <strong>{{ statusMessage }}</strong>
+                <p v-if="showDeployTracker && deployState === 'running'" class="admin-deploy-note">
+                  Reconstruction du site en cours sur GitHub ({{ deployElapsedSec }}s)… Le menu et la matière changeront dès la fin (~45 s).
+                </p>
+                <p v-else-if="showDeployTracker && deployState === 'ready'" class="admin-deploy-note">
+                  Le déploiement est terminé ! Actualise la page pour synchroniser le menu latéral et les matières.
+                </p>
+                <p v-else-if="showDeployTracker && deployState === 'failed'" class="admin-deploy-note">
+                  Le build GitHub Actions a rencontré un problème — vérifie le détail sur GitHub.
+                </p>
+              </div>
+              <div class="admin-row-actions">
+                <button
+                  v-if="showDeployTracker && deployState === 'ready'"
+                  type="button"
+                  class="admin-btn primary small"
+                  @click="reloadSiteWithFreshData"
+                >
+                  Actualiser le site maintenant
+                </button>
+                <a
+                  v-if="showDeployTracker && actionsUrl"
+                  :href="actionsUrl"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="admin-btn subtle small"
+                >
+                  GitHub Actions →
+                </a>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- Onglet 2 : Chapitres existants -->
+      <!-- Catégorie 2 : Chapitres existants -->
       <section v-if="activeTab === 'chapters'" class="admin-card">
         <div class="admin-card-head">
-          <h2>Chapitres existants</h2>
-          <div class="admin-inline-controls">
-            <select v-model="selectedManageSubject" @change="loadChapters">
-              <option v-for="subject in SUBJECTS" :key="subject.id" :value="subject.id">
-                {{ subject.label }}
-              </option>
-            </select>
-            <button type="button" class="admin-btn subtle" :disabled="loadingChapters" @click="loadChapters">
-              Actualiser
+          <h2>Chapitres existants · {{ selectedSubjectLabel }}</h2>
+          <button type="button" class="admin-btn subtle small" :disabled="loadingChapters" @click="loadChapters">
+            {{ loadingChapters ? 'Actualisation…' : 'Actualiser' }}
+          </button>
+        </div>
+
+        <div class="admin-subject-pills" role="group" aria-label="Choisir une matière">
+          <button
+            v-for="subject in SUBJECTS"
+            :key="subject.id"
+            type="button"
+            class="admin-subject-pill"
+            :class="{ active: selectedManageSubject === subject.id }"
+            @click="selectManageSubject(subject.id)"
+          >
+            {{ subject.label }}
+          </button>
+        </div>
+
+        <div
+          v-if="statusMessage && statusScope === 'chapters'"
+          class="admin-alert admin-alert-spaced"
+          :data-kind="statusKind"
+          role="status"
+        >
+          <div class="admin-alert-body">
+            <strong>{{ statusMessage }}</strong>
+            <p v-if="showDeployTracker && deployState === 'running'" class="admin-deploy-note">
+              Mise à jour du site en ligne en cours ({{ deployElapsedSec }}s)… Patiente la fin du build avant que le chapitre disparaisse du menu.
+            </p>
+            <p v-else-if="showDeployTracker && deployState === 'ready'" class="admin-deploy-note">
+              Déploiement terminé ! Clique sur « Actualiser le site » pour mettre à jour le menu latéral et la page matière.
+            </p>
+          </div>
+          <div class="admin-row-actions">
+            <button
+              v-if="showDeployTracker && deployState === 'ready'"
+              type="button"
+              class="admin-btn primary small"
+              @click="reloadSiteWithFreshData"
+            >
+              Actualiser le site maintenant
             </button>
+            <a
+              v-if="showDeployTracker && actionsUrl"
+              :href="actionsUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="admin-btn subtle small"
+            >
+              GitHub Actions →
+            </a>
           </div>
         </div>
 
         <p v-if="loadingChapters" class="admin-muted">Chargement des chapitres…</p>
         <p v-else-if="remoteChapters.length === 0" class="admin-muted">
-          Aucun chapitre trouvé dans cette matière.
+          Aucun chapitre publié dans cette matière pour le moment.
         </p>
 
         <div v-else class="admin-list">
-          <div v-for="file in remoteChapters" :key="file.path" class="admin-list-row">
-            <div>
-              <strong>{{ file.slug }}</strong>
-              <div class="admin-mono">{{ file.path }}</div>
+          <div v-for="(file, idx) in remoteChapters" :key="file.path" class="admin-list-row">
+            <div class="admin-chapter-main">
+              <span class="admin-chapter-num" :title="`Ordre configuré : ${file.order === 999 ? 'auto' : file.order}`">
+                Chap. {{ String(file.order === 999 ? idx + 1 : file.order).padStart(2, '0') }}
+              </span>
+              <div class="admin-chapter-texts">
+                <strong>{{ file.title }}</strong>
+                <div class="admin-mono">{{ file.name }}</div>
+              </div>
             </div>
             <div class="admin-row-actions">
-              <button type="button" class="admin-btn subtle" :disabled="busy" @click="editRemoteChapter(file)">
+              <button type="button" class="admin-btn subtle small" :disabled="busy" @click="editRemoteChapter(file)">
                 Modifier
               </button>
               <template v-if="auth.isAdmin">
                 <button
                   v-if="pendingDeletePath !== file.path"
                   type="button"
-                  class="admin-btn danger-outline"
+                  class="admin-btn danger-outline small"
                   :disabled="busy"
                   @click="pendingDeletePath = file.path"
                 >
@@ -935,7 +1556,7 @@ onMounted(() => {
                 <button
                   v-else
                   type="button"
-                  class="admin-btn danger"
+                  class="admin-btn danger small"
                   :disabled="busy"
                   @click="confirmDeleteChapter(file)"
                 >
@@ -947,16 +1568,61 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- Onglet 3 : Validations en attente -->
+      <!-- Catégorie 3 : Validations en attente -->
       <section v-if="activeTab === 'reviews'" class="admin-card">
         <div class="admin-card-head">
           <h2>Propositions en attente de validation</h2>
-          <button type="button" class="admin-btn subtle" :disabled="loadingPrs" @click="loadPullRequests">
-            Actualiser
+          <button
+            v-if="auth.token"
+            type="button"
+            class="admin-btn subtle small"
+            :disabled="loadingPrs"
+            @click="loadPullRequests"
+          >
+            {{ loadingPrs ? 'Actualisation…' : 'Actualiser' }}
           </button>
         </div>
 
-        <p v-if="loadingPrs" class="admin-muted">Chargement des propositions…</p>
+        <div
+          v-if="statusMessage && statusScope === 'reviews'"
+          class="admin-alert admin-alert-spaced"
+          :data-kind="statusKind"
+          role="status"
+        >
+          <div class="admin-alert-body">
+            <strong>{{ statusMessage }}</strong>
+            <p v-if="showDeployTracker && deployState === 'running'" class="admin-deploy-note">
+              Déploiement en cours ({{ deployElapsedSec }}s)…
+            </p>
+            <p v-else-if="showDeployTracker && deployState === 'ready'" class="admin-deploy-note">
+              Déploiement terminé ! Actualise la page pour voir le nouveau chapitre dans le menu.
+            </p>
+          </div>
+          <div class="admin-row-actions">
+            <button
+              v-if="showDeployTracker && deployState === 'ready'"
+              type="button"
+              class="admin-btn primary small"
+              @click="reloadSiteWithFreshData"
+            >
+              Actualiser le site maintenant
+            </button>
+            <a
+              v-if="showDeployTracker && actionsUrl"
+              :href="actionsUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="admin-btn subtle small"
+            >
+              GitHub Actions →
+            </a>
+          </div>
+        </div>
+
+        <p v-if="!auth.token" class="admin-muted">
+          En mode développement local, les validations de sous-admins se gèrent sur le dépôt GitHub (ou renseigne ton jeton dans <em>Profil &amp; accès</em>).
+        </p>
+        <p v-else-if="loadingPrs" class="admin-muted">Chargement des propositions…</p>
         <p v-else-if="openPrs.length === 0" class="admin-muted">
           Aucune proposition en attente pour le moment.
         </p>
@@ -973,10 +1639,10 @@ onMounted(() => {
               </a>
             </div>
             <div v-if="auth.isAdmin" class="admin-row-actions">
-              <button type="button" class="admin-btn primary" :disabled="busy" @click="approveAndMergePr(pr)">
-                Valider & Publier
+              <button type="button" class="admin-btn primary small" :disabled="busy" @click="approveAndMergePr(pr)">
+                Valider &amp; Publier
               </button>
-              <button type="button" class="admin-btn danger-outline" :disabled="busy" @click="closePr(pr)">
+              <button type="button" class="admin-btn danger-outline small" :disabled="busy" @click="closePr(pr)">
                 Refuser
               </button>
             </div>
@@ -984,16 +1650,45 @@ onMounted(() => {
         </div>
       </section>
 
-      <!-- Onglet 4 : Infos & accès -->
+      <!-- Catégorie 4 : Profil, accès & déconnexion regroupés -->
       <section v-if="activeTab === 'settings'" class="admin-card">
-        <h2>Configuration & sécurité</h2>
-        <ul class="admin-info-list">
-          <li><strong>Dépôt connecté :</strong> {{ repoFullName }} (branche <code>{{ auth.branch }}</code>)</li>
-          <li><strong>Compte :</strong> @{{ auth.username }}</li>
-          <li><strong>Rôle détecté :</strong> {{ auth.isAdmin ? 'Administrateur principal' : 'Sous-admin (propositions soumises à validation)' }}</li>
-          <li><strong>Déploiement :</strong> automatique via GitHub Actions (~1 minute après publication).</li>
-        </ul>
-        <div class="admin-actions">
+        <h2>Profil &amp; accès</h2>
+
+        <div
+          v-if="statusMessage && statusScope === 'settings'"
+          class="admin-alert admin-alert-spaced"
+          :data-kind="statusKind"
+          role="status"
+        >
+          <span>{{ statusMessage }}</span>
+        </div>
+
+        <div class="admin-profile-card">
+          <div class="admin-profile-grid">
+            <div class="admin-profile-item">
+              <span class="admin-profile-label">Mode actif</span>
+              <strong>
+                {{ isLocalDevServer ? 'Développement local (synchronisé en direct avec docs/)' : 'Production GitHub Pages' }}
+              </strong>
+            </div>
+            <div class="admin-profile-item">
+              <span class="admin-profile-label">Compte</span>
+              <strong>@{{ auth.username }}</strong>
+            </div>
+            <div class="admin-profile-item">
+              <span class="admin-profile-label">Rôle détecté</span>
+              <span class="admin-pill" :data-admin="auth.isAdmin">
+                {{ auth.isAdmin ? 'Administrateur principal' : 'Sous-admin (propositions soumises à validation)' }}
+              </span>
+            </div>
+            <div class="admin-profile-item">
+              <span class="admin-profile-label">Dépôt &amp; branche</span>
+              <span><strong>{{ repoFullName }}</strong> (<code>{{ auth.branch }}</code>)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="admin-actions admin-profile-actions">
           <a
             v-if="actionsUrl"
             :href="actionsUrl"
@@ -1001,10 +1696,15 @@ onMounted(() => {
             rel="noopener noreferrer"
             class="admin-btn subtle"
           >
-            Ouvrir GitHub Actions
+            Historique des déploiements (GitHub Actions) →
           </a>
-          <button type="button" class="admin-btn danger-outline" @click="clearSession">
-            Effacer mon jeton et me déconnecter
+          <button
+            v-if="auth.token || !isLocalDevServer"
+            type="button"
+            class="admin-btn danger-outline"
+            @click="clearSession()"
+          >
+            Se déconnecter de cet appareil
           </button>
         </div>
       </section>
