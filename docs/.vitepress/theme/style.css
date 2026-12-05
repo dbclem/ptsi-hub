@@ -22,7 +22,7 @@
   --vp-c-text-3: #64748b;
 
   --vp-sidebar-bg-color: #f4f6fa;
-  --vp-nav-bg-color: rgba(255, 255, 255, 0.9);
+  --vp-nav-bg-color: #ffffff;
 
   --atelier-grid-line: rgba(29, 78, 216, 0.065);
   --atelier-grid-major: rgba(29, 78, 216, 0.11);
@@ -50,7 +50,7 @@
   --vp-c-text-3: #64748b;
 
   --vp-sidebar-bg-color: #121826;
-  --vp-nav-bg-color: rgba(15, 20, 30, 0.9);
+  --vp-nav-bg-color: #0f141e;
 
   --atelier-grid-line: rgba(96, 165, 250, 0.075);
   --atelier-grid-major: rgba(96, 165, 250, 0.13);
@@ -58,9 +58,9 @@
   --atelier-accent-glow: rgba(96, 165, 250, 0.18);
 }
 
-/* Effet verre léger sur la barre du haut + logo net */
+/* Barre du haut opaque et nette + logo */
 .VPNavBar {
-  backdrop-filter: blur(10px);
+  background-color: var(--vp-nav-bg-color);
 }
 
 .VPNavBarTitle .logo {
@@ -462,21 +462,71 @@
   background: var(--vp-c-brand-soft);
 }
 
-/* === 6. Intégration des simulateurs & LaTeX === */
+/* === 6. Intégration fluide des animations, tableaux compacts & LaTeX === */
+@media (min-width: 1100px) {
+  .VPDoc:not(.has-sidebar) .content-container,
+  .VPDoc.has-sidebar .content-container {
+    max-width: 780px;
+  }
+}
+
 .sim-frame {
   display: block;
   width: 100%;
-  height: 680px;
-  border: 1px solid var(--vp-c-border);
-  border-radius: 12px;
-  background: var(--vp-c-bg-soft);
-  box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.15);
-  margin: 1.25rem 0;
+  height: 520px;
+  border: none;
+  border-radius: 0;
+  background: var(--vp-c-bg);
+  box-shadow: none;
+  overflow: hidden;
+  margin: 1.25rem 0 1.5rem;
+  transition: height 0.14s ease;
 }
 
-@media (max-width: 768px) {
-  .sim-frame {
-    height: 820px;
+/* Tableaux compacts intégrés directement à la largeur du cours */
+.vp-doc table {
+  display: table;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 1.45;
+  margin: 1rem 0 1.25rem;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.vp-doc table th,
+.vp-doc table td {
+  padding: 7px 10px;
+  border: 1px solid var(--vp-c-divider);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.vp-doc table th {
+  font-size: 12.5px;
+  font-weight: 700;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+
+.vp-doc table td mjx-container {
+  font-size: 0.92em;
+}
+
+@media (max-width: 680px) {
+  .vp-doc table {
+    display: block;
+    overflow-x: auto;
+    font-size: 12.5px;
+  }
+
+  .vp-doc table th,
+  .vp-doc table td {
+    padding: 6px 8px;
   }
 }
 
@@ -555,7 +605,28 @@ mjx-container[display="true"] {
   background: var(--vp-c-brand-soft);
 }
 
-/* Liste automatique des chapitres sur docs/<matiere>/index.md */
+/* Liste automatique des chapitres (groupés par thèmes) sur docs/<matiere>/index.md */
+.theme-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  margin-top: 1.25rem;
+}
+
+.theme-group-title {
+  margin: 0 0 0.6rem !important;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--vp-c-divider);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--vp-c-brand-1);
+}
+
+.theme-group .chapter-list {
+  margin-top: 0;
+}
+
 .chapter-list {
   display: flex;
   flex-direction: column;
@@ -1244,4 +1315,588 @@ html.is-test-mode {
   html.is-test-mode .VPContent {
     padding-top: calc(var(--vp-nav-height) + var(--vp-layout-top-height)) !important;
   }
+}
+
+/* === 9. Export Anki, flashcards sur les fiches & Assistant Gemini (/admin) === */
+.anki-box {
+  margin: 1.75rem 0 1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 12px;
+  background: var(--vp-c-bg-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.anki-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.anki-box-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.anki-badge {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  border: 1px solid var(--vp-c-brand-1);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.anki-sub {
+  font-size: 12.5px;
+  color: var(--vp-c-text-2);
+}
+
+.anki-box-actions,
+.anki-study-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.anki-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-border);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.anki-btn.primary {
+  background: var(--vp-c-brand-1);
+  border-color: var(--vp-c-brand-1);
+  color: #ffffff;
+}
+
+.anki-btn.subtle {
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+}
+
+.anki-btn.subtle:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+}
+
+.anki-study {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--vp-c-divider);
+}
+
+.anki-study-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--vp-c-text-2);
+}
+
+.anki-hint {
+  font-weight: 400;
+}
+
+.anki-flashcard {
+  width: 100%;
+  min-height: 110px;
+  padding: 16px 18px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.anki-flashcard:hover {
+  border-color: var(--vp-c-brand-1);
+}
+
+.anki-flashcard.revealed {
+  border-color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+.anki-card-label {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--vp-c-brand-1);
+}
+
+.anki-card-text {
+  font-size: 14.5px;
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.admin-gemini-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-border);
+  background: var(--vp-c-bg);
+  font-size: 13px;
+}
+
+.admin-chat-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 8px;
+  background: var(--vp-c-bg);
+}
+
+.admin-chat-bubble {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+  font-size: 13px;
+}
+
+.admin-chat-bubble[data-role="model"] {
+  border-left: 3px solid var(--vp-c-brand-1);
+}
+
+.admin-chat-bubble p {
+  margin: 3px 0 0 !important;
+}
+
+.admin-chat-role {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--vp-c-brand-1);
+}
+
+/* Bascule Aperçu visuel / Modifier le texte + prévisualisation du cours */
+.admin-view-switch {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-border);
+  background: var(--vp-c-bg-soft);
+  gap: 3px;
+}
+
+.admin-view-btn {
+  padding: 5px 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--vp-c-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-view-btn.active {
+  background: var(--vp-c-brand-1);
+  color: #ffffff;
+}
+
+.admin-editor-textarea {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+  font-family: var(--vp-font-family-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.course-preview {
+  padding: 1rem 1.15rem;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+  max-height: 520px;
+  overflow-y: auto;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.course-preview-theme {
+  font-family: var(--vp-font-family-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--vp-c-brand-1);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.course-preview-h1 {
+  font-size: 20px !important;
+  margin: 0 0 0.75rem !important;
+  padding-bottom: 0.4rem !important;
+  border-bottom: 2px solid var(--vp-c-divider) !important;
+}
+
+.course-preview-h1::after {
+  display: none !important;
+}
+
+.course-preview-h2 {
+  font-size: 16.5px !important;
+  margin: 1.1rem 0 0.5rem !important;
+  padding-top: 0.6rem !important;
+  border-top: 1px solid var(--vp-c-gutter) !important;
+}
+
+.course-preview-h3 {
+  font-size: 14.5px !important;
+  margin: 0.8rem 0 0.35rem !important;
+}
+
+.course-preview-p {
+  margin: 0.4rem 0 !important;
+}
+
+.course-preview-list {
+  margin: 0.4rem 0 0.6rem !important;
+  padding-left: 1.25rem;
+}
+
+.course-preview-math-inline {
+  font-family: 'Cambria Math', 'STIX Two Math', Georgia, serif;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-text-1);
+  font-size: 0.96em;
+}
+
+.course-preview-math-block {
+  font-family: 'Cambria Math', 'STIX Two Math', Georgia, serif;
+  text-align: center;
+  padding: 10px 14px;
+  margin: 0.7rem 0;
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  font-size: 15.5px;
+  overflow-x: auto;
+}
+
+.course-preview-callout {
+  margin: 0.75rem 0;
+  padding: 0.75rem 0.95rem;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-border);
+  border-left: 4px solid var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+.course-preview-callout[data-kind="warning"] {
+  border-left-color: #d97706;
+  background: rgba(217, 119, 6, 0.1);
+}
+
+.course-preview-callout-title {
+  font-weight: 700;
+  font-size: 13px;
+  margin-bottom: 4px;
+  color: var(--vp-c-brand-1);
+}
+
+.course-preview-callout[data-kind="warning"] .course-preview-callout-title {
+  color: #d97706;
+}
+
+.course-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  margin: 0.75rem 0;
+}
+
+.course-preview-table th,
+.course-preview-table td {
+  padding: 6px 9px;
+  border: 1px solid var(--vp-c-divider);
+  text-align: left;
+}
+
+.course-preview-table th {
+  background: var(--vp-c-bg-soft);
+  font-weight: 700;
+}
+
+.course-preview-code {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+  font-family: var(--vp-font-family-mono);
+  font-size: 12.5px;
+  overflow-x: auto;
+}
+
+.admin-anki-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.admin-anki-preview-item {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--vp-c-bg-soft);
+  font-size: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.admin-anki-verso {
+  color: var(--vp-c-text-2);
+}
+
+.admin-details {
+  border: 1px solid var(--vp-c-border);
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+  padding: 10px 14px;
+}
+
+.admin-details summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--vp-c-text-2);
+}
+
+.admin-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+/* Barre d'outils style Word / Docs + édition côte à côte + aperçu live simulateur */
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 8px;
+  background: var(--vp-c-bg-soft);
+}
+
+.admin-tool-btn {
+  padding: 4px 9px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 6px;
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.admin-tool-btn:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+.admin-tool-btn.accent {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+.admin-tool-btn.warn {
+  border-color: #d97706;
+  color: #d97706;
+  background: rgba(217, 119, 6, 0.1);
+}
+
+.admin-split-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.admin-split-editor .admin-editor-textarea,
+.admin-split-editor .course-preview {
+  height: 460px;
+  max-height: 460px;
+  resize: none;
+}
+
+@media (max-width: 860px) {
+  .admin-split-editor {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-split-editor .admin-editor-textarea,
+  .admin-split-editor .course-preview {
+    height: auto;
+    max-height: 420px;
+  }
+}
+
+.course-preview-sim-wrap {
+  margin: 0.9rem 0;
+}
+
+.course-preview-sim {
+  display: block;
+  width: 100%;
+  height: 460px;
+  border: 1px solid var(--vp-c-border);
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+}
+
+/* Zone Glisser-Déposer + Import express 1 clic */
+.admin-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 11px;
+  border: 1.5px dashed var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.admin-dropzone.dragging {
+  border-style: solid;
+  background: rgba(37, 99, 235, 0.2);
+  transform: scale(1.005);
+}
+
+.admin-dropzone-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  color: var(--vp-c-text-2);
+}
+
+.admin-dropzone-text strong {
+  font-size: 14px;
+  color: var(--vp-c-text-1);
+}
+
+.admin-express-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-express-btn {
+  padding: 9px 16px;
+  font-size: 13.5px;
+}
+
+.admin-link-btn {
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+/* Dictée vocale dans Assistant Gemini */
+.admin-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-voice-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--vp-c-border);
+  background: var(--vp-c-bg);
+  color: var(--vp-c-text-1);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.admin-voice-btn:hover {
+  border-color: var(--vp-c-brand-1);
+  color: var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+}
+
+.admin-voice-btn.recording {
+  border-color: #dc2626;
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.admin-voice-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 2px 0 0 !important;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #dc2626;
+}
+
+.admin-voice-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #dc2626;
+  animation: admin-voice-pulse 1s ease-in-out infinite;
+}
+
+@keyframes admin-voice-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.8); }
 }

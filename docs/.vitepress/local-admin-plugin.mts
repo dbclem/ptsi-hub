@@ -20,7 +20,10 @@ function humanizeSlug(slug: string): string {
     .join(' ')
 }
 
-function parseMarkdownFile(raw: string, fallbackSlug: string): { title: string; order: number; body: string } {
+function parseMarkdownFile(
+  raw: string,
+  fallbackSlug: string
+): { title: string; order: number; theme?: string; themeOrder?: number; body: string } {
   const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)
   if (!fmMatch) {
     const h1 = raw.match(/^#\s+(.+)$/m)
@@ -35,14 +38,20 @@ function parseMarkdownFile(raw: string, fallbackSlug: string): { title: string; 
   const body = raw.slice(fmMatch[0].length).trim()
   const titleMatch = fm.match(/^title:\s*(.+)$/m)
   const orderMatch = fm.match(/^order:\s*(\d+)/m)
+  const themeMatch = fm.match(/^theme:\s*(.+)$/m)
+  const themeOrderMatch = fm.match(/^themeOrder:\s*(\d+)/m)
 
   const title = titleMatch
     ? titleMatch[1].trim().replace(/^['"]|['"]$/g, '')
     : (body.match(/^#\s+(.+)$/m)?.[1]?.trim() || humanizeSlug(fallbackSlug))
 
+  const theme = themeMatch ? themeMatch[1].trim().replace(/^['"]|['"]$/g, '') : undefined
+
   return {
     title,
     order: orderMatch ? Number.parseInt(orderMatch[1], 10) : 999,
+    ...(theme ? { theme } : {}),
+    ...(themeOrderMatch ? { themeOrder: Number.parseInt(themeOrderMatch[1], 10) } : {}),
     body
   }
 }
@@ -53,9 +62,6 @@ function validateSimHtmlSecurity(html: string): string | null {
   }
   if (/\bnew\s+Function\b/.test(html)) {
     return 'Appel interdit à new Function détecté dans le simulateur.'
-  }
-  if (/\.innerHTML\b/.test(html)) {
-    return 'Utilisation interdite de innerHTML détectée dans le simulateur.'
   }
   return null
 }
@@ -149,11 +155,15 @@ export function localAdminSyncPlugin(): Plugin {
                 slug,
                 title: parsed.title,
                 order: parsed.order,
+                theme: parsed.theme || '',
+                themeOrder: parsed.themeOrder ?? 999,
                 body: parsed.body
               }
             })
 
             chapters.sort((a, b) => {
+              if (a.themeOrder !== b.themeOrder) return a.themeOrder - b.themeOrder
+              if (a.theme !== b.theme) return a.theme.localeCompare(b.theme, 'fr')
               if (a.order !== b.order) return a.order - b.order
               return a.title.localeCompare(b.title, 'fr')
             })

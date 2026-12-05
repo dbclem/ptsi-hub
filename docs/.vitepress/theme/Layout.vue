@@ -63,17 +63,37 @@ function broadcastTheme(dark: boolean) {
 }
 
 function handleMessage(event: MessageEvent) {
-  if (event.data && event.data.type === 'sim-ready' && event.source) {
+  if (!event.data || typeof event.data !== 'object') return
+
+  if (event.data.type === 'sim-ready' && event.source) {
     ;(event.source as Window).postMessage(
       { type: 'vitepress-theme', dark: isDark.value },
       '*'
     )
+    return
+  }
+
+  if (event.data.type === 'sim-resize' && typeof event.data.height === 'number') {
+    const clamped = Math.max(260, Math.min(3000, Math.ceil(event.data.height)))
+    const frames = document.querySelectorAll<HTMLIFrameElement>('iframe.sim-frame')
+    frames.forEach((frame) => {
+      if (frame.contentWindow === event.source) {
+        frame.style.height = `${clamped}px`
+      }
+    })
   }
 }
 
 watch(isDark, (dark) => {
   broadcastTheme(dark)
 })
+
+watch(
+  () => page.value.relativePath,
+  () => {
+    setTimeout(() => broadcastTheme(isDark.value), 120)
+  }
+)
 
 onMounted(() => {
   document.documentElement.classList.toggle('is-test-mode', isTestMode)
@@ -186,6 +206,7 @@ onUnmounted(() => {
     </template>
 
     <template #doc-footer-before>
+      <AnkiExport />
       <div v-if="isChapter && reportIssueUrl" class="chapter-feedback-bar">
         <a
           :href="reportIssueUrl"

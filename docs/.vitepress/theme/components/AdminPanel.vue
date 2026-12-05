@@ -2,8 +2,8 @@
 import { reactive, ref } from 'vue'
 import { GITHUB_CONFIG, SUBJECTS, type SubjectDefinition } from '../../site-meta'
 
-type AdminTab = 'editor' | 'chapters' | 'reviews' | 'settings'
-type StatusScope = 'auth' | 'editor' | 'chapters' | 'reviews' | 'settings'
+type AdminTab = 'editor' | 'chapters' | 'settings'
+type StatusScope = 'auth' | 'editor' | 'chapters' | 'settings'
 type DeployState = 'idle' | 'running' | 'ready' | 'failed'
 
 interface RemoteChapterFile {
@@ -13,25 +13,20 @@ interface RemoteChapterFile {
   slug: string
   title: string
   order: number
+  theme?: string
 }
 
 interface CachedChapterMeta {
   title: string
   order: number
+  theme?: string
+  ankiText?: string
   body: string
-}
-
-interface PullRequestItem {
-  number: number
-  title: string
-  html_url: string
-  created_at: string
-  user: { login: string }
-  head: { ref: string }
 }
 
 const STORAGE_KEY = 'ptsi-hub-admin-session'
 const LOCAL_RELOAD_STATE_KEY = 'ptsi-hub-admin-local-state'
+const GEM_PROMPT_STORAGE = 'ptsi-hub-gem-prompt'
 const ALLOWED_SUBJECTS = new Set<string>(SUBJECTS.map((s) => s.id))
 
 declare const __PTSI_TEST_MODE__: boolean
@@ -57,6 +52,7 @@ const auth = reactive({
 
 const editor = reactive({
   subject: 'physique' as SubjectDefinition['id'],
+  theme: '',
   title: '',
   slug: '',
   slugTouched: false,
@@ -64,19 +60,27 @@ const editor = reactive({
   orderTouched: false,
   editingPath: '',
   content: '',
+  ankiText: '',
   simFilename: '',
-  simHtml: '',
-  publishMode: 'direct' as 'direct' | 'pr'
+  simHtml: ''
 })
 
 const selectedManageSubject = ref<SubjectDefinition['id']>('physique')
 const remoteChapters = ref<RemoteChapterFile[]>([])
-const openPrs = ref<PullRequestItem[]>([])
 </script>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, watch } from 'vue'
 import { withBase } from 'vitepress'
+import CoursePreview from './CoursePreview.vue'
+import {
+  GEMINI_GEM_PROMPT,
+  formatAnkiCardsText,
+  parseAnkiCardsText,
+  parseGeminiBundle,
+  triggerAnkiDownload,
+  type ParsedGeminiBundle
+} from '../anki-utils'
 
 const connecting = ref(false)
 const restoringSession = ref(false)
@@ -89,9 +93,17 @@ const showDeployTracker = ref(false)
 const deployState = ref<DeployState>('idle')
 const deployElapsedSec = ref(0)
 
+const contentView = ref<'preview' | 'split' | 'edit'>('preview')
+const showAnkiEditor = ref(false)
+const showManualPaste = ref(false)
+const manualPasteText = ref('')
+const isDraggingFiles = ref(false)
+const copiedGemPrompt = ref(false)
+const gemPromptText = ref(GEMINI_GEM_PROMPT)
+const editorTextareaRef = ref<HTMLTextAreaElement | null>(null)
+
 const loadingChapters = ref(false)
 const pendingDeletePath = ref('')
-const loadingPrs = ref(false)
 
 let deployPollTimer: ReturnType<typeof setInterval> | null = null
 
@@ -107,6 +119,11 @@ function hydrateSavedSessionSync(): 'connected' | 'needs-verify' | 'none' {
   if (typeof window === 'undefined') return 'none'
 
   try {
+    const savedPrompt = localStorage.getItem(GEM_PROMPT_STORAGE)
+    if (savedPrompt && savedPrompt.trim()) {
+      gemPromptText.value = savedPrompt
+    }
+
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const saved = JSON.parse(raw) as Partial<typeof auth>
@@ -121,7 +138,6 @@ function hydrateSavedSessionSync(): 'connected' | 'needs-verify' | 'none' {
           auth.isAdmin = Boolean(saved.isAdmin)
           auth.canPush = Boolean(saved.canPush ?? saved.isAdmin)
           auth.connected = true
-          editor.publishMode = auth.isAdmin ? 'direct' : 'pr'
           return 'connected'
         }
         if (!isLocalDevServer) {
@@ -133,14 +149,12 @@ function hydrateSavedSessionSync(): 'connected' | 'needs-verify' | 'none' {
     // Stockage local indisponible
   }
 
-  // En serveur de dev local (npm run test:dev), accès direct immédiat aux fichiers locaux docs/
   if (isLocalDevServer) {
     auth.username = auth.username || 'local-dev'
     auth.branch = 'dev'
     auth.isAdmin = true
     auth.canPush = true
     auth.connected = true
-    editor.publishMode = 'direct'
     return 'connected'
   }
 
@@ -206,14 +220,16 @@ const hasEditorDraft = computed(() =>
     editor.editingPath ||
       editor.title.trim() ||
       editor.content.trim() ||
-      editor.simHtml.trim() ||
-      editor.simFilename.trim()
+      editor.ankiText.trim() ||
+      editor.simHtml.trim()
   )
 )
 
 const selectedSubjectLabel = computed(
   () => SUBJECTS.find((s) => s.id === selectedManageSubject.value)?.label || selectedManageSubject.value
 )
+
+const editorAnkiCards = computed(() => parseAnkiCardsText(editor.ankiText))
 
 const simSecurityIssues = computed(() => {
   if (!editor.simHtml.trim()) return []
@@ -224,10 +240,16 @@ const simSecurityIssues = computed(() => {
   if (/\bnew\s+Function\b/.test(editor.simHtml)) {
     issues.push('Appel interdit à new Function détecté.')
   }
-  if (/\.innerHTML\b/.test(editor.simHtml)) {
-    issues.push('Utilisation interdite de innerHTML détectée (utiliser textContent).')
-  }
   return issues
+})
+
+const simSecurityWarnings = computed(() => {
+  if (!editor.simHtml.trim()) return []
+  const warnings: string[] = []
+  if (/\.innerHTML\b/.test(editor.simHtml)) {
+    warnings.push('Ce fichier HTML utilise innerHTML (isolé dans un iframe sandbox="allow-scripts").')
+  }
+  return warnings
 })
 
 function setStatus(
@@ -253,6 +275,194 @@ function clearStatus() {
   deployState.value = 'idle'
 }
 
+function saveGemPrompt() {
+  try {
+    localStorage.setItem(GEM_PROMPT_STORAGE, gemPromptText.value)
+  } catch {
+    // Ignorer
+  }
+}
+
+function resetGemPrompt() {
+  gemPromptText.value = GEMINI_GEM_PROMPT
+  saveGemPrompt()
+  setStatus('Prompt Gem réinitialisé par défaut.', 'info', 'settings')
+}
+
+async function copyGemPrompt() {
+  try {
+    await navigator.clipboard.writeText(gemPromptText.value.trim() || GEMINI_GEM_PROMPT)
+    copiedGemPrompt.value = true
+    setTimeout(() => {
+      copiedGemPrompt.value = false
+    }, 2200)
+  } catch {
+    setStatus('Copie automatique refusée — ouvre « Profil & Gem » pour copier le prompt.', 'info')
+  }
+}
+
+async function importFromClipboard() {
+  try {
+    const clip = await navigator.clipboard.readText()
+    if (!clip || !clip.trim()) {
+      showManualPaste.value = true
+      setStatus('Presse-papiers vide — copie d’abord la réponse de ton Gem Gemini Pro.', 'info', 'editor')
+      return
+    }
+    importRawGeminiText(clip)
+  } catch {
+    showManualPaste.value = true
+    setStatus('Autorise le presse-papiers ou colle ta réponse dans la zone ci-dessous.', 'info', 'editor')
+  }
+}
+
+function importRawGeminiText(raw: string) {
+  const cleaned = raw.trim()
+  if (!cleaned) {
+    setStatus('Colle d’abord la réponse de Gemini Pro.', 'error', 'editor')
+    return
+  }
+
+  const bundle = parseGeminiBundle(cleaned)
+  if (!bundle.courseMarkdown && !bundle.ankiCards.length) {
+    // Fallback : Markdown simple sans balises === COURS ===
+    const parsed = parseMarkdownInput(cleaned)
+    applyGeminiBundle({
+      title: parsed.title,
+      theme: parsed.theme,
+      order: parsed.order,
+      courseMarkdown: parsed.body,
+      ankiCards: parsed.ankiText ? parseAnkiCardsText(parsed.ankiText) : []
+    })
+  } else {
+    applyGeminiBundle(bundle)
+  }
+
+  manualPasteText.value = ''
+  showManualPaste.value = false
+}
+
+function applyGeminiBundle(bundle: ParsedGeminiBundle) {
+  if (bundle.subject && ALLOWED_SUBJECTS.has(bundle.subject)) {
+    editor.subject = bundle.subject as SubjectDefinition['id']
+  }
+  if (bundle.theme !== undefined) {
+    editor.theme = bundle.theme
+  }
+  if (bundle.title) {
+    editor.title = bundle.title
+    if (!editor.editingPath) {
+      editor.slug = slugify(bundle.title)
+      editor.slugTouched = false
+    }
+  }
+  if (bundle.order) {
+    editor.order = bundle.order
+    editor.orderTouched = true
+  }
+  if (bundle.courseMarkdown && bundle.courseMarkdown.trim()) {
+    editor.content = bundle.courseMarkdown
+  }
+  if (bundle.ankiCards.length > 0) {
+    editor.ankiText = formatAnkiCardsText(bundle.ankiCards)
+  }
+  if (bundle.simHtml && bundle.simHtml.trim()) {
+    editor.simHtml = bundle.simHtml
+    const simBase = slugify((bundle.simFilename || editor.slug || editor.title || 'simulateur').replace(/\.html?$/i, ''))
+    editor.simFilename = `${simBase || 'simulateur'}.html`
+    if (!/<iframe\b/i.test(editor.content)) {
+      insertSimIframeIntoMarkdown()
+    }
+  }
+
+  activeTab.value = 'editor'
+  contentView.value = 'preview'
+  showAnkiEditor.value = false
+  setStatus(
+    `Cours importé (${bundle.ankiCards.length} carte${bundle.ankiCards.length > 1 ? 's' : ''} Anki). Vérifie l’aperçu puis clique sur Publier !`,
+    'success',
+    'editor',
+    false
+  )
+}
+
+function exportEditorAnki() {
+  if (editorAnkiCards.value.length === 0) return
+  const subjectLabel = SUBJECTS.find((s) => s.id === editor.subject)?.label || editor.subject
+  const title = editor.title.trim() || 'Chapitre'
+  triggerAnkiDownload(editorAnkiCards.value, `PTSI-Hub::${subjectLabel}::${title}`, editor.slug || title)
+}
+
+function applyToolbarFormat(
+  kind: 'h2' | 'h3' | 'bold' | 'italic' | 'list' | 'table' | 'math' | 'mathBlock' | 'tip' | 'warning'
+) {
+  const el = editorTextareaRef.value
+  const text = editor.content
+  const start = el ? el.selectionStart : text.length
+  const end = el ? el.selectionEnd : text.length
+  const selected = text.slice(start, end)
+
+  let replacement = ''
+  let cursorOffset = 0
+
+  switch (kind) {
+    case 'h2':
+      replacement = `\n## ${selected || 'Titre de section'}\n`
+      cursorOffset = replacement.length
+      break
+    case 'h3':
+      replacement = `\n### ${selected || 'Sous-titre'}\n`
+      cursorOffset = replacement.length
+      break
+    case 'bold':
+      replacement = `**${selected || 'texte en gras'}**`
+      cursorOffset = selected ? replacement.length : 2
+      break
+    case 'italic':
+      replacement = `*${selected || 'texte en italique'}*`
+      cursorOffset = selected ? replacement.length : 1
+      break
+    case 'list':
+      replacement = selected
+        ? selected
+            .split('\n')
+            .map((l) => (l.trim() ? `- ${l}` : l))
+            .join('\n')
+        : '\n- Point 1\n- Point 2\n'
+      cursorOffset = replacement.length
+      break
+    case 'table':
+      replacement =
+        '\n| Grandeur | Formule | Unité |\n| --- | --- | --- |\n| Exemple | $x = y$ | SI |\n'
+      cursorOffset = replacement.length
+      break
+    case 'math':
+      replacement = `$${selected || '\\omega_0 = \\sqrt{k/m}'}$`
+      cursorOffset = selected ? replacement.length : 1
+      break
+    case 'mathBlock':
+      replacement = `\n$$\n${selected || 'E = mc^2'}\n$$\n`
+      cursorOffset = replacement.length
+      break
+    case 'tip':
+      replacement = `\n::: tip Point méthode\n${selected || 'Explique ici la démarche clé en exercice.'}\n:::\n`
+      cursorOffset = replacement.length
+      break
+    case 'warning':
+      replacement = `\n::: warning Piège classique\n${selected || 'Signale ici l’erreur fréquente en DS.'}\n:::\n`
+      cursorOffset = replacement.length
+      break
+  }
+
+  editor.content = text.slice(0, start) + replacement + text.slice(end)
+  requestAnimationFrame(() => {
+    if (!el) return
+    el.focus()
+    const pos = start + cursorOffset
+    el.setSelectionRange(pos, pos)
+  })
+}
+
 function reloadSiteWithFreshData() {
   const url = new URL(window.location.href)
   url.searchParams.set('sync', Date.now().toString(36))
@@ -272,10 +482,7 @@ function startDeployPolling() {
 
   deployPollTimer = setInterval(async () => {
     deployElapsedSec.value = Math.round((Date.now() - startedAt) / 1000)
-
-    // Laisse 4 secondes à GitHub pour enregistrer le nouveau workflow run
     if (deployElapsedSec.value < 4) return
-
     if (deployElapsedSec.value > 180) {
       stopDeployPolling()
       return
@@ -291,10 +498,7 @@ function startDeployPolling() {
       if (!latest) return
 
       const runCreatedMs = Date.parse(latest.created_at)
-      // S'assure qu'on regarde bien le déploiement déclenché récemment (tolérance d'horloge 30s)
-      if (Number.isFinite(runCreatedMs) && runCreatedMs < startedAt - 30000) {
-        return
-      }
+      if (Number.isFinite(runCreatedMs) && runCreatedMs < startedAt - 30000) return
 
       if (latest.status === 'completed') {
         stopDeployPolling()
@@ -303,7 +507,7 @@ function startDeployPolling() {
         deployState.value = 'running'
       }
     } catch {
-      // Silencieux en cas d'erreur réseau ponctuelle
+      // Silencieux
     }
   }, 5000)
 }
@@ -346,7 +550,13 @@ function decodeUtf8Base64(b64: string): string {
   return new TextDecoder().decode(bytes)
 }
 
-function parseMarkdownInput(raw: string): { title?: string; order?: number; body: string } {
+function parseMarkdownInput(raw: string): {
+  title?: string
+  theme?: string
+  order?: number
+  ankiText?: string
+  body: string
+} {
   const fmMatch = raw.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/)
   if (!fmMatch) {
     const h1 = raw.match(/^#\s+(.+)$/m)
@@ -359,24 +569,61 @@ function parseMarkdownInput(raw: string): { title?: string; order?: number; body
   const fm = fmMatch[1]
   const body = raw.slice(fmMatch[0].length).trim()
   const titleMatch = fm.match(/^title:\s*(.+)$/m)
+  const themeMatch = fm.match(/^theme:\s*(.+)$/m)
   const orderMatch = fm.match(/^order:\s*(\d+)/m)
+
+  const ankiCards: Array<{ q: string; a: string }> = []
+  const ankiBlock = fm.match(/^anki:\s*\r?\n([\s\S]*)$/m)
+  if (ankiBlock) {
+    const pairRe = /-\s+q:\s*(.+)\r?\n\s+a:\s*(.+)/g
+    for (const m of ankiBlock[1].matchAll(pairRe)) {
+      try {
+        const q = JSON.parse(m[1].trim())
+        const a = JSON.parse(m[2].trim())
+        if (typeof q === 'string' && typeof a === 'string') {
+          ankiCards.push({ q, a })
+        }
+      } catch {
+        const q = m[1].trim().replace(/^['"]|['"]$/g, '')
+        const a = m[2].trim().replace(/^['"]|['"]$/g, '')
+        if (q && a) ankiCards.push({ q, a })
+      }
+    }
+  }
 
   return {
     title: titleMatch ? titleMatch[1].trim().replace(/^['"]|['"]$/g, '') : undefined,
+    theme: themeMatch ? themeMatch[1].trim().replace(/^['"]|['"]$/g, '') : undefined,
     order: orderMatch ? Number.parseInt(orderMatch[1], 10) : undefined,
+    ankiText: ankiCards.length > 0 ? formatAnkiCardsText(ankiCards) : '',
     body
   }
 }
 
 function buildFinalMarkdown(): string {
-  const safeTitle = editor.title.trim().replace(/"/g, '\\"')
+  const safeTitle = JSON.stringify(editor.title.trim())
   const safeOrder = Number.isFinite(editor.order) && editor.order > 0 ? Math.floor(editor.order) : 1
   const parsed = parseMarkdownInput(editor.content)
   const body = parsed.body.startsWith('#') || parsed.body.startsWith('<script')
     ? parsed.body
     : `# ${editor.title.trim()}\n\n${parsed.body}`
 
-  return `---\ntitle: "${safeTitle}"\norder: ${safeOrder}\n---\n\n${body}\n`
+  const fmLines = [`title: ${safeTitle}`]
+  if (editor.theme.trim()) {
+    fmLines.push(`theme: ${JSON.stringify(editor.theme.trim())}`)
+  }
+  fmLines.push(`order: ${safeOrder}`)
+
+  const cards = parseAnkiCardsText(editor.ankiText)
+  if (cards.length > 0) {
+    fmLines.push('anki:')
+    for (const card of cards) {
+      fmLines.push(`  - q: ${JSON.stringify(card.q)}`)
+      fmLines.push(`    a: ${JSON.stringify(card.a)}`)
+    }
+  }
+
+  return `---\n${fmLines.join('\n')}\n---\n\n${body}\n`
 }
 
 function saveSession() {
@@ -403,7 +650,6 @@ function clearSession(reason = 'Session déconnectée et jeton effacé de cet ap
   auth.token = ''
   sessionBootstrapped = false
   restoringSession.value = false
-  openPrs.value = []
 
   try {
     localStorage.removeItem(STORAGE_KEY)
@@ -515,7 +761,7 @@ async function suggestNextOrderForSubject(subjectId: SubjectDefinition['id']) {
       editor.order = count + 1
     }
   } catch {
-    // Garder la valeur courante en cas d'erreur réseau
+    // Ignorer
   }
 }
 
@@ -554,13 +800,11 @@ async function connect() {
     auth.canPush = Boolean(repoInfo.permissions?.admin || repoInfo.permissions?.push)
     auth.connected = true
     sessionBootstrapped = true
-    editor.publishMode = auth.isAdmin ? 'direct' : 'pr'
     saveSession()
     clearStatus()
 
     await Promise.all([
       loadChapters(),
-      loadPullRequests(),
       suggestNextOrderForSubject(editor.subject)
     ])
   } catch (err) {
@@ -578,8 +822,6 @@ function switchTab(tab: AdminTab) {
   activeTab.value = tab
   if (tab === 'chapters') {
     void loadChapters()
-  } else if (tab === 'reviews' && auth.token) {
-    void loadPullRequests()
   }
 }
 
@@ -595,13 +837,116 @@ function onTitleInput() {
   }
 }
 
-function onSlugInput() {
-  editor.slugTouched = true
-  editor.slug = slugify(editor.slug)
-}
-
 function onOrderInput() {
   editor.orderTouched = true
+}
+
+function isAnkiOnlyText(raw: string): boolean {
+  const t = raw.trim()
+  if (/^#separator:/im.test(t) || /^#deck:/im.test(t)) return true
+  if (/^===\s*(METADATA|COURS|ANKI)\s*===/im.test(t)) return false
+  if (/^#{1,3}\s+/m.test(t)) return false
+  const cards = parseAnkiCardsText(t)
+  return cards.length >= 2
+}
+
+async function importDroppedFiles(fileList: FileList | File[]) {
+  const files = Array.from(fileList)
+  if (files.length === 0) return
+
+  // Traiter d'abord les fichiers de cours (.md/.txt), puis Anki (.csv), puis les vues 3D (.html)
+  // afin qu'un .md importé en même temps qu'un .html n'écrase jamais l'<iframe> inséré.
+  const priority = (file: File) => {
+    const lower = file.name.toLowerCase()
+    if (lower.endsWith('.md')) return 0
+    if (lower.endsWith('.txt')) return 1
+    if (lower.endsWith('.csv')) return 2
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) return 3
+    return 4
+  }
+  const orderedFiles = [...files].sort((a, b) => priority(a) - priority(b))
+
+  const importedLabels: string[] = []
+
+  for (const file of orderedFiles) {
+    const lower = file.name.toLowerCase()
+    const text = await file.text()
+
+    if (lower.endsWith('.html') || lower.endsWith('.htm')) {
+      const cleanBase = slugify(file.name.replace(/\.html?$/i, '')) || editor.slug || 'vue-3d'
+      editor.simFilename = `${cleanBase}.html`
+      editor.simHtml = text
+      if (!editor.title.trim()) {
+        const titleMatch = text.match(/<title[^>]*>([^<]+)<\/title>/i)
+        editor.title = titleMatch ? titleMatch[1].trim() : humanizeSlug(cleanBase)
+        if (!editor.slugTouched) editor.slug = slugify(editor.title)
+      }
+      if (!/<iframe\b/i.test(editor.content)) {
+        insertSimIframeIntoMarkdown()
+      } else {
+        // Met à jour la source du simulateur si un <iframe> était déjà présent
+        editor.content = editor.content.replace(
+          /withBase\(['"]\/sims\/[^'"]+['"]\)/,
+          `withBase('/sims/${editor.simFilename}')`
+        )
+      }
+      importedLabels.push(`vue 3D « ${file.name} »`)
+    } else if (lower.endsWith('.csv') || (lower.endsWith('.txt') && isAnkiOnlyText(text))) {
+      const cards = parseAnkiCardsText(text)
+      if (cards.length > 0) {
+        editor.ankiText = formatAnkiCardsText(cards)
+        importedLabels.push(`${cards.length} carte(s) Anki (« ${file.name} »)`)
+      } else {
+        importRawGeminiText(text)
+        importedLabels.push(`« ${file.name} »`)
+      }
+    } else if (lower.endsWith('.md') || lower.endsWith('.txt')) {
+      if (/^===\s*(METADATA|MÉTADONNÉES|COURS|ANKI|SIMULATEUR)\s*===/im.test(text)) {
+        importRawGeminiText(text)
+      } else {
+        const parsed = parseMarkdownInput(text)
+        const fileBaseSlug = slugify(file.name.replace(/\.(?:md|txt)$/i, ''))
+        if (parsed.title && !editor.title.trim()) {
+          editor.title = parsed.title
+        } else if (!editor.title.trim()) {
+          editor.title = humanizeSlug(fileBaseSlug)
+        }
+        if (parsed.theme) editor.theme = parsed.theme
+        if (parsed.order) {
+          editor.order = parsed.order
+          editor.orderTouched = true
+        }
+        if (parsed.ankiText) editor.ankiText = parsed.ankiText
+        if (!editor.slug.trim()) {
+          editor.slug = fileBaseSlug || slugify(editor.title)
+        }
+        editor.content = parsed.body
+      }
+      importedLabels.push(`cours « ${file.name} »`)
+    }
+  }
+
+  if (importedLabels.length > 0) {
+    contentView.value = 'preview'
+    setStatus(`Importé : ${importedLabels.join(' + ')}. Vérifie l’aperçu puis clique sur Publier !`, 'success', 'editor', false)
+  } else {
+    setStatus('Format non reconnu. Formats acceptés : .md (cours) et .html (vue 3D).', 'error', 'editor')
+  }
+}
+
+async function handleUniversalFileInput(event: Event) {
+  const input = event.target as HTMLInputElement
+  if (input.files && input.files.length > 0) {
+    await importDroppedFiles(input.files)
+  }
+  input.value = ''
+}
+
+function onDropFiles(event: DragEvent) {
+  isDraggingFiles.value = false
+  if (event.dataTransfer?.files && event.dataTransfer.files.length > 0) {
+    void importDroppedFiles(event.dataTransfer.files)
+  }
 }
 
 async function handleMarkdownFileImport(event: Event) {
@@ -618,18 +963,19 @@ async function handleMarkdownFileImport(event: Event) {
   } else if (!editor.title.trim()) {
     editor.title = file.name.replace(/\.md$/i, '')
   }
-
+  if (parsed.theme) editor.theme = parsed.theme
   if (parsed.order) {
     editor.order = parsed.order
     editor.orderTouched = true
   }
-
+  if (parsed.ankiText) editor.ankiText = parsed.ankiText
   if (!editor.slug.trim()) {
     editor.slug = fileBaseSlug || slugify(editor.title)
   }
 
   editor.content = parsed.body
-  setStatus(`Fichier « ${file.name} » importé dans l’éditeur.`, 'info', 'editor')
+  contentView.value = 'preview'
+  setStatus(`Fichier « ${file.name} » importé.`, 'info', 'editor')
   input.value = ''
 }
 
@@ -670,8 +1016,7 @@ function insertSimIframeIntoMarkdown() {
     ''
   ].join('\n')
 
-  editor.content = (hasWithBase ? '' : scriptImport) + editor.content.trimEnd() + '\n' + iframeSnippet
-  setStatus(`Bloc iframe sécurisé inséré pour /sims/${editor.simFilename}.`, 'info', 'editor')
+  editor.content = (hasWithBase ? '' : scriptImport) + (editor.content.trimEnd() ? editor.content.trimEnd() + '\n' : '') + iframeSnippet
 }
 
 async function getExistingFileSha(filePath: string, branch: string): Promise<string | undefined> {
@@ -701,12 +1046,62 @@ async function upsertFileOnBranch(filePath: string, content: string, message: st
   )
 }
 
+async function commitFilesAtomically(
+  files: Array<{ path: string; content: string }>,
+  message: string,
+  branch: string
+) {
+  const repoPath = `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}`
+
+  // 1. Dernier commit de la branche
+  const refData = await githubApi<{ object: { sha: string } }>(
+    `${repoPath}/git/ref/heads/${encodeURIComponent(branch)}`
+  )
+  const latestCommitSha = refData.object.sha
+
+  // 2. Arbre Git du dernier commit
+  const commitData = await githubApi<{ tree: { sha: string } }>(
+    `${repoPath}/git/commits/${latestCommitSha}`
+  )
+
+  // 3. Nouvel arbre contenant tous les fichiers (cours + vue 3D) en une seule fois
+  const newTree = await githubApi<{ sha: string }>(`${repoPath}/git/trees`, {
+    method: 'POST',
+    body: JSON.stringify({
+      base_tree: commitData.tree.sha,
+      tree: files.map((file) => ({
+        path: file.path,
+        mode: '100644',
+        type: 'blob',
+        content: file.content
+      }))
+    })
+  })
+
+  // 4. Commit unique regroupant tous les fichiers
+  const newCommit = await githubApi<{ sha: string }>(`${repoPath}/git/commits`, {
+    method: 'POST',
+    body: JSON.stringify({
+      message,
+      tree: newTree.sha,
+      parents: [latestCommitSha]
+    })
+  })
+
+  // 5. Avance la branche sur ce commit unique
+  await githubApi(`${repoPath}/git/refs/heads/${encodeURIComponent(branch)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({
+      sha: newCommit.sha
+    })
+  })
+}
+
 async function publishChapter() {
   if (!auth.connected) {
     setStatus('Connecte-toi d’abord avec ton jeton GitHub.', 'error', 'editor')
     return
   }
-
   if (!ALLOWED_SUBJECTS.has(editor.subject)) {
     setStatus('Matière non autorisée.', 'error', 'editor')
     return
@@ -718,14 +1113,12 @@ async function publishChapter() {
     setStatus('Indique un titre de chapitre valide.', 'error', 'editor')
     return
   }
-
   if (!editor.content.trim()) {
-    setStatus('Le contenu Markdown du chapitre est vide.', 'error', 'editor')
+    setStatus('Le contenu du chapitre est vide.', 'error', 'editor')
     return
   }
-
   if (simSecurityIssues.value.length > 0) {
-    setStatus(`Simulateur bloqué pour raison de sécurité : ${simSecurityIssues.value.join(' ')}`, 'error', 'editor')
+    setStatus(`Simulateur bloqué : ${simSecurityIssues.value.join(' ')}`, 'error', 'editor')
     return
   }
 
@@ -741,10 +1134,9 @@ async function publishChapter() {
 
   busy.value = true
 
-  // Mode dev local : écriture directe sur le disque + rafraîchissement instantané du menu et de la matière
   if (isLocalDevServer) {
     try {
-      const successMsg = `Chapitre « ${title} » enregistré en local ! Menu latéral et page matière synchronisés.`
+      const successMsg = `Chapitre « ${title} » publié en local ! Menu latéral et matière synchronisés.`
       savePostReloadLocalState({
         tab: 'editor',
         subject: editor.subject,
@@ -776,72 +1168,43 @@ async function publishChapter() {
     return
   }
 
-  const useDirect = auth.isAdmin && editor.publishMode === 'direct'
+  if (!auth.canPush) {
+    busy.value = false
+    setStatus('Ton jeton GitHub n’a pas les droits d’écriture (Contents: Read and write) sur ce dépôt.', 'error', 'editor')
+    return
+  }
 
   try {
-    if (useDirect) {
-      setStatus(`Envoi du chapitre « ${title} » vers GitHub (${auth.branch})…`, 'info', 'editor')
-      await upsertFileOnBranch(mdPath, finalMd, `docs(${editor.subject}): ${title}`, auth.branch)
-      if (simPath) {
-        await upsertFileOnBranch(simPath, editor.simHtml, `feat(sims): ${editor.simFilename}`, auth.branch)
-      }
+    setStatus(`Envoi de « ${title} » vers GitHub (${auth.branch})…`, 'info', 'editor')
 
-      selectedManageSubject.value = editor.subject
-      editor.editingPath = mdPath
-      editor.slug = slug
-      editor.slugTouched = true
-
-      setStatus(
-        `Chapitre « ${title} » publié sur GitHub (${auth.branch}) !`,
-        'success',
-        'editor',
-        true
+    if (simPath) {
+      await commitFilesAtomically(
+        [
+          { path: mdPath, content: finalMd },
+          { path: simPath, content: editor.simHtml }
+        ],
+        `docs(${editor.subject}): ${title} (+ vue 3D)`,
+        auth.branch
       )
-      startDeployPolling()
-      void loadChapters()
     } else {
-      setStatus('Création d’une proposition pour validation administrateur…', 'info', 'editor')
-      const baseRef = await githubApi<{ object: { sha: string } }>(
-        `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/git/ref/heads/${encodeURIComponent(auth.branch)}`
-      )
-      const branchName = `contrib/${editor.subject}-${slug}-${Date.now().toString(36)}`
-      await githubApi(
-        `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/git/refs`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            ref: `refs/heads/${branchName}`,
-            sha: baseRef.object.sha
-          })
-        }
-      )
-
-      await upsertFileOnBranch(mdPath, finalMd, `docs(${editor.subject}): ${title}`, branchName)
-      if (simPath) {
-        await upsertFileOnBranch(simPath, editor.simHtml, `feat(sims): ${editor.simFilename}`, branchName)
-      }
-
-      const pr = await githubApi<{ number: number; html_url: string }>(
-        `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/pulls`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            title: `[${editor.subject}] ${title}`,
-            head: branchName,
-            base: auth.branch,
-            body: `Proposition soumise depuis l’interface /admin de PTSI-Hub.\n\n- Fiche : \`${mdPath}\`${simPath ? `\n- Simulateur : \`${simPath}\`` : ''}`
-          })
-        }
-      )
-
-      setStatus(
-        `Proposition #${pr.number} envoyée dans l’onglet Validations !`,
-        'success',
-        'editor',
-        false
-      )
-      void loadPullRequests()
+      await upsertFileOnBranch(mdPath, finalMd, `docs(${editor.subject}): ${title}`, auth.branch)
     }
+
+    selectedManageSubject.value = editor.subject
+    editor.editingPath = mdPath
+    editor.slug = slug
+    editor.slugTouched = true
+
+    setStatus(
+      simPath
+        ? `Chapitre « ${title} » et sa vue 3D publiés en 1 commit sur GitHub (${auth.branch}) !`
+        : `Chapitre « ${title} » publié sur GitHub (${auth.branch}) !`,
+      'success',
+      'editor',
+      true
+    )
+    startDeployPolling()
+    void loadChapters()
   } catch (err) {
     setStatus(`Échec de l’opération : ${(err as Error).message}`, 'error', 'editor')
   } finally {
@@ -863,6 +1226,8 @@ async function fetchChapterMeta(item: { name: string; path: string; sha: string 
     const meta: CachedChapterMeta = {
       title: parsed.title || humanizeSlug(slug),
       order: parsed.order ?? 999,
+      theme: parsed.theme || '',
+      ankiText: parsed.ankiText || '',
       body: parsed.body
     }
     chapterMetaCache.set(item.sha, meta)
@@ -891,6 +1256,7 @@ async function loadChapters() {
         chapterMetaCache.set(ch.sha, {
           title: ch.title,
           order: ch.order,
+          theme: ch.theme || '',
           body: ch.body
         })
       }
@@ -923,12 +1289,14 @@ async function loadChapters() {
           sha: item.sha,
           slug,
           title: meta.title,
-          order: meta.order
+          order: meta.order,
+          theme: meta.theme || ''
         }
       })
     )
 
     enriched.sort((a, b) => {
+      if ((a.theme || '') !== (b.theme || '')) return (a.theme || '').localeCompare(b.theme || '', 'fr')
       if (a.order !== b.order) return a.order - b.order
       return a.title.localeCompare(b.title, 'fr')
     })
@@ -945,9 +1313,12 @@ async function loadChapters() {
 async function editRemoteChapter(file: RemoteChapterFile) {
   busy.value = true
   try {
-    let body = chapterMetaCache.get(file.sha)?.body
+    const cached = chapterMetaCache.get(file.sha)
+    let body = cached?.body
     let title = file.title
+    let theme = file.theme || cached?.theme || ''
     let order = file.order === 999 ? 1 : file.order
+    let ankiText = cached?.ankiText || ''
 
     if (body === undefined && !isLocalDevServer) {
       const data = await githubApi<{ content: string }>(
@@ -956,11 +1327,14 @@ async function editRemoteChapter(file: RemoteChapterFile) {
       const decoded = decodeUtf8Base64(data.content)
       const parsed = parseMarkdownInput(decoded)
       title = parsed.title || file.title
+      theme = parsed.theme || ''
       order = parsed.order || 1
+      ankiText = parsed.ankiText || ''
       body = parsed.body
     }
 
     editor.subject = selectedManageSubject.value
+    editor.theme = theme
     editor.title = title
     editor.slug = file.slug
     editor.slugTouched = true
@@ -968,10 +1342,12 @@ async function editRemoteChapter(file: RemoteChapterFile) {
     editor.orderTouched = true
     editor.editingPath = file.path
     editor.content = body || ''
+    editor.ankiText = ankiText
     editor.simFilename = ''
     editor.simHtml = ''
 
     clearStatus()
+    contentView.value = 'preview'
     activeTab.value = 'editor'
   } catch (err) {
     setStatus(`Erreur de chargement : ${(err as Error).message}`, 'error', 'chapters')
@@ -981,8 +1357,8 @@ async function editRemoteChapter(file: RemoteChapterFile) {
 }
 
 async function confirmDeleteChapter(file: RemoteChapterFile) {
-  if (!auth.isAdmin) {
-    setStatus('Seul l’administrateur principal peut supprimer un chapitre.', 'error', 'chapters')
+  if (!auth.canPush) {
+    setStatus('Ton jeton GitHub n’a pas les droits de suppression sur ce dépôt.', 'error', 'chapters')
     return
   }
 
@@ -990,7 +1366,7 @@ async function confirmDeleteChapter(file: RemoteChapterFile) {
 
   if (isLocalDevServer) {
     try {
-      const msg = `Chapitre « ${file.title} » supprimé ! Menu latéral et page matière mis à jour.`
+      const msg = `Chapitre « ${file.title} » supprimé ! Menu latéral et matière mis à jour.`
       savePostReloadLocalState({
         tab: 'chapters',
         subject: selectedManageSubject.value,
@@ -1045,71 +1421,15 @@ async function confirmDeleteChapter(file: RemoteChapterFile) {
   }
 }
 
-async function loadPullRequests() {
-  if (!auth.connected || !auth.token) return
-  loadingPrs.value = true
-  try {
-    openPrs.value = await githubApi<PullRequestItem[]>(
-      `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/pulls?state=open&base=${encodeURIComponent(auth.branch)}`
-    )
-  } catch {
-    openPrs.value = []
-  } finally {
-    loadingPrs.value = false
-  }
-}
-
-async function approveAndMergePr(pr: PullRequestItem) {
-  if (!auth.isAdmin) return
-  busy.value = true
-  try {
-    await githubApi(
-      `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/pulls/${pr.number}/merge`,
-      {
-        method: 'PUT',
-        body: JSON.stringify({
-          merge_method: 'squash',
-          commit_title: `${pr.title} (#${pr.number})`
-        })
-      }
-    )
-    setStatus(`Proposition #${pr.number} validée et publiée !`, 'success', 'reviews', true)
-    startDeployPolling()
-    await Promise.all([loadPullRequests(), loadChapters()])
-  } catch (err) {
-    setStatus(`Validation impossible : ${(err as Error).message}`, 'error', 'reviews')
-  } finally {
-    busy.value = false
-  }
-}
-
-async function closePr(pr: PullRequestItem) {
-  if (!auth.isAdmin) return
-  busy.value = true
-  try {
-    await githubApi(
-      `/repos/${encodeURIComponent(auth.owner)}/${encodeURIComponent(auth.repo)}/pulls/${pr.number}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify({ state: 'closed' })
-      }
-    )
-    setStatus(`Proposition #${pr.number} refusée et fermée.`, 'info', 'reviews')
-    await loadPullRequests()
-  } catch (err) {
-    setStatus(`Action impossible : ${(err as Error).message}`, 'error', 'reviews')
-  } finally {
-    busy.value = false
-  }
-}
-
 function resetEditor(silent = false) {
+  editor.theme = ''
   editor.title = ''
   editor.slug = ''
   editor.slugTouched = false
   editor.orderTouched = false
   editor.editingPath = ''
   editor.content = ''
+  editor.ankiText = ''
   editor.simFilename = ''
   editor.simHtml = ''
   void suggestNextOrderForSubject(editor.subject)
@@ -1128,7 +1448,6 @@ onMounted(() => {
     sessionBootstrapped = true
     void Promise.all([
       loadChapters(),
-      auth.token ? loadPullRequests() : Promise.resolve(),
       suggestNextOrderForSubject(editor.subject)
     ])
   }
@@ -1155,12 +1474,12 @@ onUnmounted(() => {
         type="button"
         class="admin-profile-chip"
         :class="{ active: activeTab === 'settings' }"
-        title="Voir mon profil et la déconnexion"
+        title="Profil, prompt Gem et déconnexion"
         @click="switchTab('settings')"
       >
         <span class="admin-profile-dot" :data-admin="auth.isAdmin" aria-hidden="true" />
         <span class="admin-profile-name">@{{ auth.username }}</span>
-        <span class="admin-profile-role">{{ isLocalDevServer ? 'Local (dev)' : auth.isAdmin ? 'Admin' : 'Sous-admin' }}</span>
+        <span class="admin-profile-role">{{ isLocalDevServer ? 'Local (dev)' : 'En ligne' }}</span>
       </button>
     </header>
 
@@ -1169,7 +1488,7 @@ onUnmounted(() => {
       <p class="admin-muted" style="margin: 0">Ouverture de ta session enregistrée…</p>
     </section>
 
-    <!-- Écran de connexion (uniquement hors dev local si non connecté) -->
+    <!-- Écran de connexion -->
     <section v-else-if="!auth.connected" class="admin-card">
       <h2>Connexion à l’espace d’administration</h2>
       <p class="admin-muted">
@@ -1217,7 +1536,7 @@ onUnmounted(() => {
       </form>
     </section>
 
-    <!-- Interface connectée structurée en 4 catégories claires -->
+    <!-- Interface connectée : 3 onglets nets -->
     <template v-else>
       <nav class="admin-tabs" role="tablist" aria-label="Sections d'administration">
         <button
@@ -1228,7 +1547,7 @@ onUnmounted(() => {
           :aria-selected="activeTab === 'editor'"
           @click="switchTab('editor')"
         >
-          {{ editor.editingPath ? 'Modifier le chapitre' : '+ Nouveau chapitre' }}
+          {{ editor.editingPath ? 'Modifier le chapitre' : '+ Ajouter cours / 3D' }}
         </button>
         <button
           type="button"
@@ -1244,45 +1563,114 @@ onUnmounted(() => {
           type="button"
           role="tab"
           class="admin-tab"
-          :class="{ active: activeTab === 'reviews' }"
-          :aria-selected="activeTab === 'reviews'"
-          @click="switchTab('reviews')"
-        >
-          Validations
-          <span v-if="openPrs.length > 0" class="admin-tab-badge">{{ openPrs.length }}</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          class="admin-tab"
           :class="{ active: activeTab === 'settings' }"
           :aria-selected="activeTab === 'settings'"
           @click="switchTab('settings')"
         >
-          Profil &amp; accès
+          Profil &amp; Gem
         </button>
       </nav>
 
-      <!-- Catégorie 1 : Publier ou modifier un chapitre -->
+      <!-- Onglet 1 : Import express 1 clic depuis Gemini Pro → Aperçu → Publication -->
       <section v-if="activeTab === 'editor'" class="admin-card">
         <div class="admin-card-head">
           <div>
-            <h2>{{ editor.editingPath ? 'Modifier un chapitre existant' : 'Publier un nouveau chapitre' }}</h2>
+            <h2>{{ editor.editingPath ? 'Modifier un chapitre' : 'Ajouter un cours et/ou une vue 3D' }}</h2>
             <p v-if="editor.editingPath" class="admin-edit-indicator">
-              Fichier modifié : <code>{{ editor.editingPath }}</code>
+              Fichier : <code>{{ editor.editingPath }}</code>
             </p>
           </div>
           <button
             v-if="hasEditorDraft"
             type="button"
-            class="admin-btn subtle"
+            class="admin-btn subtle small"
             @click="resetEditor()"
           >
-            {{ editor.editingPath ? 'Quitter la modification' : 'Vider les champs' }}
+            {{ editor.editingPath ? 'Quitter la modification' : 'Nouveau / Vider' }}
           </button>
         </div>
 
         <div class="admin-form">
+          <!-- Zone Glisser-Déposer principale (.md + .html) -->
+          <div
+            v-if="!editor.editingPath"
+            class="admin-dropzone"
+            :class="{ dragging: isDraggingFiles }"
+            @dragover.prevent="isDraggingFiles = true"
+            @dragleave.prevent="isDraggingFiles = false"
+            @drop.prevent="onDropFiles"
+          >
+            <div class="admin-dropzone-text">
+              <strong>Glisse-dépose ton cours (.md) et/ou ta vue 3D (.html) ici</strong>
+              <span>Tu peux déposer les deux en même temps, ou un seul fichier.</span>
+            </div>
+
+            <div class="admin-express-main">
+              <label class="admin-btn primary admin-express-btn" style="cursor: pointer">
+                <input
+                  type="file"
+                  multiple
+                  accept=".md,.txt,.csv,.html,.htm,text/markdown,text/plain,text/html"
+                  style="display: none"
+                  @change="handleUniversalFileInput"
+                />
+                <span>Choisir des fichiers (.md / .html)</span>
+              </label>
+              <button
+                type="button"
+                class="admin-btn subtle small"
+                @click="importFromClipboard"
+              >
+                Coller depuis Gemini
+              </button>
+              <button
+                type="button"
+                class="admin-btn subtle small"
+                @click="showManualPaste = !showManualPaste"
+              >
+                {{ showManualPaste ? 'Fermer la zone' : 'Coller manuellement' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Indicateur clair lorsqu'une vue 3D HTML est attachée -->
+          <div v-if="editor.simHtml.trim()" class="admin-alert" data-kind="info" role="status">
+            <div class="admin-alert-body">
+              <strong>Vue 3D prête : <code>/sims/{{ editor.simFilename || 'vue-3d.html' }}</code></strong>
+              <span v-for="warn in simSecurityWarnings" :key="warn" class="admin-deploy-note">{{ warn }}</span>
+            </div>
+            <button
+              type="button"
+              class="admin-btn danger-outline small"
+              @click="editor.simHtml = ''; editor.simFilename = ''"
+            >
+              Retirer la 3D
+            </button>
+          </div>
+
+          <!-- Zone collage manuel (uniquement si ouverte) -->
+          <div v-if="showManualPaste && !editor.editingPath" class="admin-subcard">
+            <label class="admin-field">
+              <span>Colle ici la réponse de ton Gem Gemini Pro</span>
+              <textarea
+                v-model="manualPasteText"
+                rows="6"
+                placeholder="Colle ici le bloc === METADATA === / === COURS === / === ANKI ===…"
+              />
+            </label>
+            <div class="admin-actions">
+              <button
+                type="button"
+                class="admin-btn primary small"
+                :disabled="!manualPasteText.trim()"
+                @click="importRawGeminiText(manualPasteText)"
+              >
+                Importer &amp; prévisualiser ↓
+              </button>
+            </div>
+          </div>
+
+          <!-- Métadonnées compactes (auto-remplies par Gemini Pro) -->
           <div class="admin-row-meta">
             <label class="admin-field">
               <span>Matière</span>
@@ -1294,7 +1682,7 @@ onUnmounted(() => {
             </label>
 
             <label class="admin-field">
-              <span>Numéro du chapitre <small class="admin-hint">(position dans le menu)</small></span>
+              <span>N° du chapitre <small class="admin-hint">(position)</small></span>
               <input
                 v-model.number="editor.order"
                 type="number"
@@ -1305,98 +1693,181 @@ onUnmounted(() => {
             </label>
           </div>
 
-          <label class="admin-field">
-            <span>Titre du chapitre</span>
-            <input
-              v-model="editor.title"
-              type="text"
-              placeholder="ex. Oscillateur harmonique"
-              @input="onTitleInput"
-            />
-          </label>
-
-          <div class="admin-row-2 admin-row-bottom-aligned">
+          <div class="admin-row-2">
             <label class="admin-field">
-              <span>Identifiant dans l’URL <small class="admin-hint">(généré automatiquement)</small></span>
-              <input
-                v-model="editor.slug"
-                type="text"
-                placeholder="ex. oscillateur-harmonique"
-                :readonly="Boolean(editor.editingPath)"
-                @input="onSlugInput"
-              />
+              <span>Thème <small class="admin-hint">(optionnel)</small></span>
+              <input v-model="editor.theme" type="text" placeholder="ex. Thème 1 — Électricité" />
             </label>
 
-            <div class="admin-field">
-              <span>Ou importer un fichier Markdown (.md)</span>
-              <label class="admin-file-btn">
-                <input type="file" accept=".md,text/markdown,text/plain" @change="handleMarkdownFileImport" />
-                <span>Choisir un fichier .md</span>
-              </label>
-            </div>
+            <label class="admin-field">
+              <span>Titre du chapitre</span>
+              <input
+                v-model="editor.title"
+                type="text"
+                placeholder="ex. Oscillations libres RLC"
+                @input="onTitleInput"
+              />
+            </label>
           </div>
 
-          <label class="admin-field">
-            <span>Contenu du chapitre (Markdown + LaTeX)</span>
-            <textarea
-              v-model="editor.content"
-              rows="12"
-              placeholder="Colle ici le cours généré avec Gemini (titres ##, formules $...$, encadrés ::: tip Point méthode)…"
-            />
-          </label>
-
-          <!-- Zone simulateur optionnelle -->
+          <!-- Contenu du cours : Aperçu / Côte à côte / Texte + barre d'outils Docs -->
           <div class="admin-subcard">
             <div class="admin-card-head">
-              <h3>Simulateur interactif (optionnel)</h3>
-              <label class="admin-file-btn small">
-                <input type="file" accept=".html,text/html" @change="handleSimFileImport" />
-                <span>Importer un .html</span>
-              </label>
-            </div>
-
-            <div class="admin-row-2 admin-row-bottom-aligned">
-              <label class="admin-field">
-                <span>Nom du fichier dans /sims/</span>
-                <input v-model="editor.simFilename" type="text" placeholder="ex. oscillateur.html" />
-              </label>
-              <div class="admin-field">
+              <h3>Aperçu &amp; retouche du cours</h3>
+              <div class="admin-view-switch" role="group" aria-label="Affichage du cours">
                 <button
                   type="button"
-                  class="admin-btn subtle admin-full-btn"
-                  :disabled="!editor.simFilename && !editor.slug"
-                  @click="insertSimIframeIntoMarkdown"
+                  class="admin-view-btn"
+                  :class="{ active: contentView === 'preview' }"
+                  @click="contentView = 'preview'"
                 >
-                  Insérer le bloc iframe dans le cours
+                  Aperçu
+                </button>
+                <button
+                  type="button"
+                  class="admin-view-btn"
+                  :class="{ active: contentView === 'split' }"
+                  @click="contentView = 'split'"
+                >
+                  Côte à côte
+                </button>
+                <button
+                  type="button"
+                  class="admin-view-btn"
+                  :class="{ active: contentView === 'edit' }"
+                  @click="contentView = 'edit'"
+                >
+                  Texte
                 </button>
               </div>
             </div>
 
-            <label class="admin-field">
-              <span>Code HTML autonome du simulateur (laisser vide si aucun)</span>
-              <textarea
-                v-model="editor.simHtml"
-                rows="5"
-                placeholder="Colle ici le code HTML complet d’un simulateur autonome ou importe un fichier .html…"
-              />
-            </label>
+            <div v-if="contentView !== 'preview'" class="admin-toolbar" role="toolbar" aria-label="Mise en forme">
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('h2')">H2</button>
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('h3')">H3</button>
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('bold')"><strong>G</strong></button>
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('italic')"><em>I</em></button>
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('list')">• Liste</button>
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('table')">Tableau</button>
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('math')">∑ Formule</button>
+              <button type="button" class="admin-tool-btn" @click="applyToolbarFormat('mathBlock')">∑∑ Bloc</button>
+              <button type="button" class="admin-tool-btn accent" @click="applyToolbarFormat('tip')">Point méthode</button>
+              <button type="button" class="admin-tool-btn warn" @click="applyToolbarFormat('warning')">Piège</button>
+            </div>
 
-            <ul v-if="simSecurityIssues.length > 0" class="admin-security-list">
-              <li v-for="issue in simSecurityIssues" :key="issue">{{ issue }}</li>
-            </ul>
+            <div :class="{ 'admin-split-editor': contentView === 'split' }">
+              <textarea
+                v-if="contentView !== 'preview'"
+                ref="editorTextareaRef"
+                v-model="editor.content"
+                class="admin-editor-textarea"
+                rows="14"
+                placeholder="Clique sur « Coller depuis Gemini Pro » ci-dessus ou rédige ton cours ici…"
+              />
+
+              <CoursePreview
+                v-if="contentView !== 'edit'"
+                :markdown="editor.content"
+                :title="editor.title"
+                :theme="editor.theme"
+                :sim-html="editor.simHtml"
+              />
+            </div>
           </div>
+
+          <!-- Cartes Anki (replié si vide) -->
+          <details class="admin-details" :open="editorAnkiCards.length > 0">
+            <summary>Cartes Anki ({{ editorAnkiCards.length }} · optionnel)</summary>
+            <div class="admin-details-body">
+              <div class="admin-row-actions">
+                <button
+                  v-if="editorAnkiCards.length > 0"
+                  type="button"
+                  class="admin-btn primary small"
+                  @click="exportEditorAnki"
+                >
+                  Exporter pour Anki (.txt)
+                </button>
+                <button
+                  type="button"
+                  class="admin-btn subtle small"
+                  @click="showAnkiEditor = !showAnkiEditor"
+                >
+                  {{ showAnkiEditor ? 'Voir l’aperçu' : 'Modifier les cartes' }}
+                </button>
+              </div>
+
+              <template v-if="!showAnkiEditor">
+                <p v-if="editorAnkiCards.length === 0" class="admin-muted" style="margin: 0">
+                  Aucune carte Anki attachée.
+                </p>
+                <div v-else class="admin-anki-preview-list">
+                  <div v-for="(card, ci) in editorAnkiCards.slice(0, 4)" :key="ci" class="admin-anki-preview-item">
+                    <div><strong>Recto :</strong> {{ card.q }}</div>
+                    <div class="admin-anki-verso"><strong>Verso :</strong> {{ card.a }}</div>
+                  </div>
+                  <p v-if="editorAnkiCards.length > 4" class="admin-hint" style="margin: 2px 0 0">
+                    + {{ editorAnkiCards.length - 4 }} autres cartes prêtes pour l’export Anki.
+                  </p>
+                </div>
+              </template>
+
+              <label v-else class="admin-field">
+                <span>Format <code>Q: ...</code> / <code>R: ...</code></span>
+                <textarea
+                  v-model="editor.ankiText"
+                  rows="6"
+                  placeholder="Q: Pulsation propre d'un circuit LC ?&#10;R: $\omega_0 = \frac{1}{\sqrt{LC}}$"
+                />
+              </label>
+            </div>
+          </details>
+
+          <!-- Simulateur HTML autonome (replié) -->
+          <details class="admin-details">
+            <summary>Ajouter un simulateur HTML autonome (optionnel)</summary>
+            <div class="admin-details-body">
+              <div class="admin-row-2 admin-row-bottom-aligned">
+                <label class="admin-field">
+                  <span>Nom du fichier dans /sims/</span>
+                  <input v-model="editor.simFilename" type="text" placeholder="ex. oscillateur.html" />
+                </label>
+                <div class="admin-row-actions">
+                  <label class="admin-file-btn small">
+                    <input type="file" accept=".html,text/html" @change="handleSimFileImport" />
+                    <span>Importer .html</span>
+                  </label>
+                  <button
+                    type="button"
+                    class="admin-btn subtle small"
+                    :disabled="!editor.simFilename && !editor.slug"
+                    @click="insertSimIframeIntoMarkdown"
+                  >
+                    Insérer dans le cours
+                  </button>
+                </div>
+              </div>
+              <label class="admin-field">
+                <span>Code HTML autonome</span>
+                <textarea v-model="editor.simHtml" rows="4" placeholder="Code HTML autonome…" />
+              </label>
+            </div>
+          </details>
 
           <!-- Pied de publication + suivi du déploiement tout en bas -->
           <div class="admin-publish-footer">
-            <div v-if="auth.isAdmin && !isLocalDevServer" class="admin-mode-row">
-              <label class="admin-radio">
-                <input v-model="editor.publishMode" type="radio" value="direct" />
-                <span>Publier directement</span>
-              </label>
-              <label class="admin-radio">
-                <input v-model="editor.publishMode" type="radio" value="pr" />
-                <span>Envoyer dans Validations</span>
-              </label>
+            <div v-if="simSecurityIssues.length > 0" class="admin-alert" data-kind="error" role="status">
+              <div class="admin-alert-body">
+                <strong>Publication bloquée par la sécurité du simulateur :</strong>
+                <span v-for="issue in simSecurityIssues" :key="issue" class="admin-deploy-note">• {{ issue }}</span>
+              </div>
+              <button
+                type="button"
+                class="admin-btn danger-outline small"
+                @click="editor.simHtml = ''; editor.simFilename = ''"
+              >
+                Retirer le simulateur
+              </button>
             </div>
 
             <div class="admin-actions">
@@ -1408,21 +1879,18 @@ onUnmounted(() => {
               >
                 {{
                   busy
-                    ? 'Enregistrement…'
+                    ? 'Publication en cours…'
                     : isLocalDevServer
                       ? editor.editingPath
                         ? 'Enregistrer en local (instantané)'
-                        : 'Publier le chapitre en local (instantané)'
-                      : auth.isAdmin && editor.publishMode === 'direct'
-                        ? editor.editingPath
-                          ? 'Enregistrer les modifications'
-                          : 'Publier le chapitre'
-                        : 'Envoyer pour validation admin'
+                        : 'Publier en local (instantané)'
+                      : editor.editingPath
+                        ? 'Enregistrer les modifications'
+                        : 'Publier sur le site'
                 }}
               </button>
             </div>
 
-            <!-- Retour d'état & déploiement affichés ici, juste sous le bouton -->
             <div
               v-if="statusMessage && statusScope === 'editor'"
               class="admin-alert"
@@ -1432,10 +1900,10 @@ onUnmounted(() => {
               <div class="admin-alert-body">
                 <strong>{{ statusMessage }}</strong>
                 <p v-if="showDeployTracker && deployState === 'running'" class="admin-deploy-note">
-                  Reconstruction du site en cours sur GitHub ({{ deployElapsedSec }}s)… Le menu et la matière changeront dès la fin (~45 s).
+                  Mise en ligne GitHub Pages en cours ({{ deployElapsedSec }}s)… (~45 s avant apparition sur le site).
                 </p>
                 <p v-else-if="showDeployTracker && deployState === 'ready'" class="admin-deploy-note">
-                  Le déploiement est terminé ! Actualise la page pour synchroniser le menu latéral et les matières.
+                  Déploiement terminé ! Actualise la page pour voir le nouveau chapitre dans le menu.
                 </p>
                 <p v-else-if="showDeployTracker && deployState === 'failed'" class="admin-deploy-note">
                   Le build GitHub Actions a rencontré un problème — vérifie le détail sur GitHub.
@@ -1465,7 +1933,7 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- Catégorie 2 : Chapitres existants -->
+      <!-- Onglet 2 : Chapitres existants -->
       <section v-if="activeTab === 'chapters'" class="admin-card">
         <div class="admin-card-head">
           <h2>Chapitres existants · {{ selectedSubjectLabel }}</h2>
@@ -1496,10 +1964,10 @@ onUnmounted(() => {
           <div class="admin-alert-body">
             <strong>{{ statusMessage }}</strong>
             <p v-if="showDeployTracker && deployState === 'running'" class="admin-deploy-note">
-              Mise à jour du site en ligne en cours ({{ deployElapsedSec }}s)… Patiente la fin du build avant que le chapitre disparaisse du menu.
+              Mise à jour en ligne en cours ({{ deployElapsedSec }}s)…
             </p>
             <p v-else-if="showDeployTracker && deployState === 'ready'" class="admin-deploy-note">
-              Déploiement terminé ! Clique sur « Actualiser le site » pour mettre à jour le menu latéral et la page matière.
+              Déploiement terminé ! Actualise la page pour rafraîchir le menu.
             </p>
           </div>
           <div class="admin-row-actions">
@@ -1531,19 +1999,21 @@ onUnmounted(() => {
         <div v-else class="admin-list">
           <div v-for="(file, idx) in remoteChapters" :key="file.path" class="admin-list-row">
             <div class="admin-chapter-main">
-              <span class="admin-chapter-num" :title="`Ordre configuré : ${file.order === 999 ? 'auto' : file.order}`">
+              <span class="admin-chapter-num">
                 Chap. {{ String(file.order === 999 ? idx + 1 : file.order).padStart(2, '0') }}
               </span>
               <div class="admin-chapter-texts">
                 <strong>{{ file.title }}</strong>
-                <div class="admin-mono">{{ file.name }}</div>
+                <div class="admin-mono">
+                  <template v-if="file.theme">{{ file.theme }} · </template>{{ file.name }}
+                </div>
               </div>
             </div>
             <div class="admin-row-actions">
               <button type="button" class="admin-btn subtle small" :disabled="busy" @click="editRemoteChapter(file)">
                 Modifier
               </button>
-              <template v-if="auth.isAdmin">
+              <template v-if="auth.canPush">
                 <button
                   v-if="pendingDeletePath !== file.path"
                   type="button"
@@ -1568,91 +2038,9 @@ onUnmounted(() => {
         </div>
       </section>
 
-      <!-- Catégorie 3 : Validations en attente -->
-      <section v-if="activeTab === 'reviews'" class="admin-card">
-        <div class="admin-card-head">
-          <h2>Propositions en attente de validation</h2>
-          <button
-            v-if="auth.token"
-            type="button"
-            class="admin-btn subtle small"
-            :disabled="loadingPrs"
-            @click="loadPullRequests"
-          >
-            {{ loadingPrs ? 'Actualisation…' : 'Actualiser' }}
-          </button>
-        </div>
-
-        <div
-          v-if="statusMessage && statusScope === 'reviews'"
-          class="admin-alert admin-alert-spaced"
-          :data-kind="statusKind"
-          role="status"
-        >
-          <div class="admin-alert-body">
-            <strong>{{ statusMessage }}</strong>
-            <p v-if="showDeployTracker && deployState === 'running'" class="admin-deploy-note">
-              Déploiement en cours ({{ deployElapsedSec }}s)…
-            </p>
-            <p v-else-if="showDeployTracker && deployState === 'ready'" class="admin-deploy-note">
-              Déploiement terminé ! Actualise la page pour voir le nouveau chapitre dans le menu.
-            </p>
-          </div>
-          <div class="admin-row-actions">
-            <button
-              v-if="showDeployTracker && deployState === 'ready'"
-              type="button"
-              class="admin-btn primary small"
-              @click="reloadSiteWithFreshData"
-            >
-              Actualiser le site maintenant
-            </button>
-            <a
-              v-if="showDeployTracker && actionsUrl"
-              :href="actionsUrl"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="admin-btn subtle small"
-            >
-              GitHub Actions →
-            </a>
-          </div>
-        </div>
-
-        <p v-if="!auth.token" class="admin-muted">
-          En mode développement local, les validations de sous-admins se gèrent sur le dépôt GitHub (ou renseigne ton jeton dans <em>Profil &amp; accès</em>).
-        </p>
-        <p v-else-if="loadingPrs" class="admin-muted">Chargement des propositions…</p>
-        <p v-else-if="openPrs.length === 0" class="admin-muted">
-          Aucune proposition en attente pour le moment.
-        </p>
-
-        <div v-else class="admin-list">
-          <div v-for="pr in openPrs" :key="pr.number" class="admin-list-row">
-            <div>
-              <strong>#{{ pr.number }} · {{ pr.title }}</strong>
-              <div class="admin-mono">
-                Par @{{ pr.user.login }} · branche {{ pr.head.ref }}
-              </div>
-              <a :href="pr.html_url" target="_blank" rel="noopener noreferrer" class="admin-inline-link">
-                Voir le détail sur GitHub →
-              </a>
-            </div>
-            <div v-if="auth.isAdmin" class="admin-row-actions">
-              <button type="button" class="admin-btn primary small" :disabled="busy" @click="approveAndMergePr(pr)">
-                Valider &amp; Publier
-              </button>
-              <button type="button" class="admin-btn danger-outline small" :disabled="busy" @click="closePr(pr)">
-                Refuser
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Catégorie 4 : Profil, accès & déconnexion regroupés -->
+      <!-- Onglet 3 : Profil & Prompt pour ton Gem Gemini Pro -->
       <section v-if="activeTab === 'settings'" class="admin-card">
-        <h2>Profil &amp; accès</h2>
+        <h2>Profil &amp; Gem Gemini Pro</h2>
 
         <div
           v-if="statusMessage && statusScope === 'settings'"
@@ -1668,7 +2056,7 @@ onUnmounted(() => {
             <div class="admin-profile-item">
               <span class="admin-profile-label">Mode actif</span>
               <strong>
-                {{ isLocalDevServer ? 'Développement local (synchronisé en direct avec docs/)' : 'Production GitHub Pages' }}
+                {{ isLocalDevServer ? 'Développement local (synchro directe docs/)' : 'Production GitHub Pages' }}
               </strong>
             </div>
             <div class="admin-profile-item">
@@ -1676,9 +2064,9 @@ onUnmounted(() => {
               <strong>@{{ auth.username }}</strong>
             </div>
             <div class="admin-profile-item">
-              <span class="admin-profile-label">Rôle détecté</span>
-              <span class="admin-pill" :data-admin="auth.isAdmin">
-                {{ auth.isAdmin ? 'Administrateur principal' : 'Sous-admin (propositions soumises à validation)' }}
+              <span class="admin-profile-label">Accès dépôt</span>
+              <span class="admin-pill" :data-admin="auth.canPush">
+                {{ auth.canPush ? 'Publication directe activée' : 'Lecture seule' }}
               </span>
             </div>
             <div class="admin-profile-item">
@@ -1686,6 +2074,31 @@ onUnmounted(() => {
               <span><strong>{{ repoFullName }}</strong> (<code>{{ auth.branch }}</code>)</span>
             </div>
           </div>
+        </div>
+
+        <!-- Prompt prêt à copier pour le Gem dans l'appli Gemini Pro -->
+        <div class="admin-subcard" style="margin-bottom: 14px">
+          <div class="admin-card-head">
+            <h3>Prompt de ton Gem « PTSI-Hub » (Google AI Pro)</h3>
+            <div class="admin-row-actions">
+              <button type="button" class="admin-btn primary small" @click="copyGemPrompt">
+                {{ copiedGemPrompt ? 'Copié !' : 'Copier le prompt' }}
+              </button>
+              <button type="button" class="admin-btn subtle small" @click="resetGemPrompt">
+                Réinitialiser
+              </button>
+            </div>
+          </div>
+          <p class="admin-muted" style="margin: 0">
+            Crée un <strong>Gem</strong> dans ton appli <strong>Gemini Pro</strong> avec ces instructions (tu peux les personnaliser ci-dessous).
+            Ensuite, à chaque cours généré, clique <strong>Copier</strong> dans Gemini puis <strong>« Coller depuis Gemini Pro (1 clic) »</strong> ici !
+          </p>
+          <textarea
+            v-model="gemPromptText"
+            class="admin-editor-textarea"
+            rows="10"
+            @change="saveGemPrompt"
+          />
         </div>
 
         <div class="admin-actions admin-profile-actions">

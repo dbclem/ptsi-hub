@@ -17,7 +17,14 @@ const sidebar: DefaultTheme.SidebarItem[] = [
     text: subject.label,
     link: subject.link,
     collapsed: true,
-    items: subject.items.map(({ text, link }) => ({ text, link }))
+    items:
+      subject.themes.length > 0
+        ? subject.themes.map((theme) => ({
+            text: theme.name,
+            collapsed: false,
+            items: theme.items.map(({ text, link }) => ({ text, link }))
+          }))
+        : subject.items.map(({ text, link }) => ({ text, link }))
   }))
 ]
 
@@ -67,6 +74,7 @@ export default defineConfig({
       pageData.frontmatter.prev = false
       pageData.frontmatter.next = false
       pageData.frontmatter.chapters = matchingSubjectIndex.items
+      pageData.frontmatter.themes = matchingSubjectIndex.themes
       return
     }
 

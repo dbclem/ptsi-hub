@@ -3,6 +3,7 @@ import DefaultTheme from 'vitepress/theme'
 import Layout from './Layout.vue'
 import ChapterList from './components/ChapterList.vue'
 import AdminPanel from './components/AdminPanel.vue'
+import AnkiExport from './components/AnkiExport.vue'
 import './style.css'
 
 export default {
@@ -11,5 +12,6 @@ export default {
   enhanceApp({ app }) {
     app.component('ChapterList', ChapterList)
     app.component('AdminPanel', AdminPanel)
+    app.component('AnkiExport', AnkiExport)
   }
 } satisfies Theme

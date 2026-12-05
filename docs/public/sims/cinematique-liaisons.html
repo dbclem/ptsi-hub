@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Simulateur — Degrés de Liberté & Liaisons</title>
+<style>
+  body { font-family: sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+  h1 { font-size: 1.5rem; margin-bottom: 5px; color: #38bdf8; }
+  p.sub { color: #94a3b8; font-size: 0.9rem; margin-top: 0; }
+  .container { display: flex; gap: 20px; width: 100%; max-width: 900px; margin-top: 20px; flex-wrap: wrap; justify-content: center; }
+  .card { background: #1e293b; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.3); flex: 1; min-width: 280px; }
+  select, button { width: 100%; padding: 10px; margin-top: 10px; background: #334155; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 1rem; }
+  select:hover, button:hover { background: #475569; }
+  .matrix { display: grid; grid-template-columns: repeat(2, 60px); gap: 10px; justify-content: center; margin-top: 20px; font-family: monospace; font-size: 1.2rem; }
+  .cell { background: #0f172a; padding: 10px; text-align: center; border-radius: 6px; border: 1px solid #475569; }
+  .active { background: #0284c7; color: #fff; border-color: #38bdf8; font-weight: bold; }
+  canvas { background: #0f172a; border-radius: 8px; display: block; margin: 0 auto; border: 1px solid #334155; }
+  .info-box { margin-top: 15px; font-size: 0.95rem; line-height: 1.4; color: #cbd5e1; }
+</style>
+</head>
+<body>
+
+<h1>Explorateur de Liaisons Cinématiques</h1>
+<p class="sub">PTSI-Hub — Analyse interactive des Degrés de Liberté (DLL)</p>
+
+<div class="container">
+  <div class="card">
+    <h3>Sélection de la liaison</h3>
+    <label for="liaisonSelect">Type de liaison :</label>
+    <select id="liaisonSelect">
+      <option value="encastrement">Encastrement (0 DLL)</option>
+      <option value="pivot" selected>Pivot (1 DLL)</option>
+      <option value="glissiere">Glissière (1 DLL)</option>
+      <option value="pivotGlissant">Pivot Glissant (2 DLL)</option>
+      <option value="helicoptere">Hélicoïdale (1 DLL liée)</option>
+      <option value="spherique">Sphérique / Rotule (3 DLL)</option>
+      <option value="appuiPlan">Appui Plan (3 DLL)</option>
+    </select>
+
+    <div class="matrix" id="matrixView">
+      <div class="cell" id="Tx">Tx:0</div><div class="cell" id="Rx">Rx:0</div>
+      <div class="cell" id="Ty">Ty:0</div><div class="cell" id="Ry">Ry:0</div>
+      <div class="cell" id="Tz">Tz:0</div><div class="cell" id="Rz">Rz:0</div>
+    </div>
+
+    <div class="info-box" id="infoText">
+      Sélectionnez une liaison pour observer ses caractéristiques cinématiques et ses mouvements autorisés.
+    </div>
+  </div>
+
+  <div class="card" style="text-align: center;">
+    <h3>Visualisation schématique 2D</h3>
+    <canvas id="simCanvas" width="300" height="250"></canvas>
+    <p id="dllCount" style="font-weight: bold; color: #38bdf8; margin-top: 10px;">Nombre de DLL : 1</p>
+  </div>
+</div>
+
+<script>
+const liaisonsData = {
+  encastrement: { dll: 0, matrix: [0,0,0,0,0,0], desc: "Aucun mouvement relatif autorisé entre les deux solides." },
+  pivot: { dll: 1, matrix: [0,1,0,0,0,0], desc: "Autorise uniquement une rotation autour de l'axe de la liaison." },
+  glissiere: { dll: 1, matrix: [1,0,0,0,0,0], desc: "Autorise uniquement une translation suivant l'axe de guidage." },
+  pivotGlissant: { dll: 2, matrix: [1,1,0,0,0,0], desc: "Combine une translation et une rotation de même axe." },
+  helicoptere: { dll: 1, matrix: [1,1,0,0,0,0], desc: "Translation et rotation liées par le pas du filet (vis-écrou)." },
+  spherique: { dll: 3, matrix: [0,1,0,1,0,1], desc: "Autorise les 3 rotations autour du centre O (centre de la rotule)." },
+  appuiPlan: { dll: 3, matrix: [0,1,1,0,1,0], desc: "1 translation normale et 2 rotations dans le plan de contact." }
+};
+
+const select = document.getElementById('liaisonSelect');
+const infoText = document.getElementById('infoText');
+const dllCount = document.getElementById('dllCount');
+const canvas = document.getElementById('simCanvas');
+const ctx = canvas.getContext('2d');
+
+const keys = ['Tx', 'Rx', 'Ty', 'Ry', 'Tz', 'Rz'];
+
+function updateSim() {
+  const val = select.value;
+  const data = liaisonsData[val];
+
+  keys.forEach((k, index) => {
+    const el = document.getElementById(k);
+    const active = data.matrix[index] === 1;
+    el.textContent = `${k}:${data.matrix[index]}`;
+    if(active) {
+      el.classList.add('active');
+    } else {
+      el.classList.remove('active');
+    }
+  });
+
+  infoText.textContent = data.desc;
+  dllCount.textContent = `Nombre de DLL : ${data.dll}`;
+  drawAnimation(val);
+}
+
+function drawAnimation(type) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  
+  // Dessin repère fixe
+  ctx.strokeStyle = '#64748b';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(30, 220); ctx.lineTo(100, 220);
+  ctx.moveTo(30, 220); ctx.lineTo(30, 150);
+  ctx.stroke();
+  ctx.fillStyle = '#64748b';
+  ctx.font = '12px sans-serif';
+  ctx.fillText('X', 105, 224);
+  ctx.fillText('Y', 26, 145);
+
+  ctx.save();
+  ctx.translate(150, 125);
+
+  // Solide fixe (support)
+  ctx.fillStyle = '#334155';
+  ctx.fillRect(-80, -50, 160, 20);
+
+  // Solide mobile selon liaison
+  ctx.fillStyle = '#0284c7';
+  if(type === 'pivot') {
+    ctx.rotate(Date.now() * 0.002);
+    ctx.fillRect(-40, -20, 80, 40);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI*2); ctx.fill();
+  } else if(type === 'glissiere') {
+    let offset = Math.sin(Date.now() * 0.003) * 30;
+    ctx.fillRect(-40 + offset, -20, 80, 40);
+  } else if(type === 'spherique') {
+    ctx.beginPath(); ctx.arc(0, 0, 25, 0, Math.PI*2); ctx.fill();
+  } else {
+    ctx.fillRect(-50, -25, 100, 50);
+  }
+
+  ctx.restore();
+  requestAnimationFrame(() => drawAnimation(select.value));
+}
+
+select.addEventListener('change', updateSim);
+updateSim();
+</script>
+
+</body>
+</html>
+===
