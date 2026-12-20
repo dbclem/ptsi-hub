@@ -1,0 +1,53 @@
+:root {
+  /* Palette sobre — DESIGN.md §2 */
+  --bg-primary: #F8F9FA;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F1F3F5;
+  --border-default: #D8DEE4;
+  --border-strong: #76808A;
+  --text-primary: #1A1D21;
+  --text-muted: #525B65;
+  --accent: #1D3557;
+  --accent-hover: #152842;
+  --accent-subtle: #EFF3F8;
+  --text-on-accent: #FFFFFF;
+  --status-ok: #1E6B3A;
+  --status-ok-bg: #ECF7F0;
+  --status-error: #B42318;
+  --status-error-bg: #FEF3F2;
+  --canvas-3d-header: #1B2028;
+  --canvas-3d-bg: #14171A;
+
+  /* Contraste et tracés scientifiques 3D — DESIGN.md §5.7 */
+  --canvas-3d-header-text: #F8F9FA;
+  --canvas-3d-header-border: #2A313C;
+  --viz-trajectory: #79C0FF;
+  --viz-position: #E6EDF3;
+  --viz-velocity: #3FB950;
+  --viz-acceleration: #F0883E;
+
+  /* Typographie — DESIGN.md §3 */
+  --font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Échelle d'espacement (base 4px) — DESIGN.md §4 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Rayons de bordure — DESIGN.md §4 */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+
+  /* Conteneurs et transitions — DESIGN.md §1, §4, §5 */
+  --container-max-width: 1200px;
+  --header-height: 56px;
+  --reading-max-width: 68ch;
+  --toc-width: 260px;
+  --transition-fast: 150ms ease;
+}
