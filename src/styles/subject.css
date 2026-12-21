@@ -1,0 +1,100 @@
+/* Arborescence Matière — DESIGN.md §5.3 */
+
+.subject-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.subject-page__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.subject-page__meta {
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.subject-page__description {
+  margin: var(--space-2) 0 0;
+  color: var(--text-muted);
+  max-width: var(--reading-max-width);
+}
+
+.theme-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.theme-section__title {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.chapter-list {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.chapter-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  color: var(--text-primary);
+  transition: background-color var(--transition-fast);
+}
+
+.chapter-row + .chapter-row {
+  border-top: 1px solid var(--border-default);
+}
+
+.chapter-row:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.chapter-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.chapter-row__title {
+  font-weight: 500;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
+.chapter-row:hover .chapter-row__title {
+  color: var(--accent);
+}
+
+.chapter-row__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.chapter-row__date {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  .chapter-row {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+  }
+}

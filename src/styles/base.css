@@ -128,9 +128,40 @@ pre,
 }
 
 .site-breadcrumb {
+  display: flex;
+  align-items: center;
+  min-width: 0;
   font-size: 0.875rem;
   color: var(--text-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.site-breadcrumb__item {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.site-breadcrumb__sep {
+  margin-inline: var(--space-2);
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.site-breadcrumb__link {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.site-breadcrumb__link:hover {
+  color: var(--accent);
+}
+
+.site-breadcrumb__current {
+  color: var(--text-primary);
+  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -144,6 +175,71 @@ pre,
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   padding: var(--space-4);
+}
+
+.not-found-panel {
+  max-width: 520px;
+  margin: var(--space-6) auto;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-5);
+  text-align: center;
+}
+
+.not-found-panel__message {
+  color: var(--text-primary);
+  margin: var(--space-3) 0 var(--space-4);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-2) 14px;
+  border-radius: var(--radius-md);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+@media (min-width: 768px) {
+  .btn {
+    min-height: 40px;
+  }
+}
+
+.btn--primary {
+  background-color: var(--accent);
+  color: var(--text-on-accent);
+  border: 1px solid transparent;
+}
+
+.btn--primary:hover {
+  background-color: var(--accent-hover);
+  color: var(--text-on-accent);
+}
+
+.btn--secondary {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+.btn--secondary:hover {
+  background-color: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .badge {

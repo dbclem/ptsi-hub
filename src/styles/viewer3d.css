@@ -1,0 +1,222 @@
+/* Conteneur d'espace visuel interactif 3D — DESIGN.md §5.7 */
+
+.viewer3d {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.viewer3d__header {
+  height: 40px;
+  padding: 0 var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  background-color: var(--canvas-3d-header);
+  color: var(--canvas-3d-header-text);
+  border-bottom: 1px solid var(--canvas-3d-header-border);
+}
+
+.viewer3d__title {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.viewer3d__header-btn {
+  appearance: none;
+  background: transparent;
+  border: 1px solid var(--canvas-3d-header-border);
+  border-radius: var(--radius-sm);
+  padding: 4px var(--space-2);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--canvas-3d-header-text);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.viewer3d__header-btn:hover {
+  border-color: var(--border-strong);
+  background-color: #242b35;
+}
+
+.viewer3d__viewport {
+  position: relative;
+  background-color: var(--canvas-3d-bg);
+}
+
+.viewer3d__canvas {
+  display: block;
+  width: 100%;
+  height: 300px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.viewer3d__canvas:active {
+  cursor: grabbing;
+}
+
+@media (min-width: 1024px) {
+  .viewer3d__canvas {
+    height: auto;
+    aspect-ratio: 16 / 10;
+    min-height: 420px;
+  }
+}
+
+.viewer3d__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-4);
+  background-color: var(--canvas-3d-bg);
+  border-top: 1px solid var(--canvas-3d-header-border);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--canvas-3d-header-text);
+}
+
+.viewer3d__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.viewer3d__swatch {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.viewer3d__swatch--trajectory {
+  background-color: var(--viz-trajectory);
+}
+
+.viewer3d__swatch--position {
+  background-color: var(--viz-position);
+}
+
+.viewer3d__swatch--velocity {
+  background-color: var(--viz-velocity);
+}
+
+.viewer3d__swatch--acceleration {
+  background-color: var(--viz-acceleration);
+}
+
+/* Barre de contrôles inférieure claire */
+.viewer3d__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  background-color: var(--bg-subtle);
+  border-top: 1px solid var(--border-default);
+}
+
+@media (min-width: 1024px) {
+  .viewer3d__controls {
+    grid-template-columns: minmax(0, 1fr) 250px;
+    align-items: start;
+  }
+}
+
+.viewer3d__controls-left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.viewer3d__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.viewer3d__param-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+@media (min-width: 768px) {
+  .viewer3d__param-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.viewer3d__param {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 0.8125rem;
+  color: var(--text-primary);
+}
+
+.viewer3d__param-label {
+  font-weight: 500;
+}
+
+.viewer3d__param-inputs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.viewer3d__param-inputs input[type='range'] {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.viewer3d__number {
+  width: 68px;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  font-size: 0.8125rem;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.viewer3d__readouts {
+  margin: 0;
+  padding: var(--space-3);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.viewer3d__readout-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.viewer3d__readout-row dt {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.viewer3d__readout-row dd {
+  margin: 0;
+  color: var(--text-primary);
+  text-align: right;
+  white-space: nowrap;
+}

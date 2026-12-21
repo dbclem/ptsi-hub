@@ -1,0 +1,348 @@
+/* Vue Chapitre — DESIGN.md §4, §5.4, §5.5 & §5.6 */
+
+.chapter-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .chapter-layout {
+    grid-template-columns: minmax(0, 1fr) var(--toc-width);
+    gap: var(--space-6);
+  }
+
+  .chapter-layout--single {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.chapter-reading-card {
+  min-width: 0;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+}
+
+@media (min-width: 1024px) {
+  .chapter-reading-card {
+    padding: var(--space-5);
+  }
+}
+
+.chapter-header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.chapter-eyebrow {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+  background-color: var(--accent-subtle);
+  border-radius: var(--radius-sm);
+  padding: 2px var(--space-2);
+}
+
+.chapter-updated {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+/* Barre de ressources (onglets) */
+.chapter-tabs {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+  border-bottom: 1px solid var(--border-default);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.chapter-tab {
+  appearance: none;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: var(--space-2) 0;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.chapter-tab:hover {
+  color: var(--text-primary);
+}
+
+.chapter-tab--active {
+  color: var(--accent);
+  font-weight: 500;
+  border-bottom-color: var(--accent);
+}
+
+.chapter-tab--active:hover {
+  color: var(--accent);
+}
+
+/* Actions de téléchargement direct */
+.chapter-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* Corps de lecture */
+.chapter-body {
+  margin-top: var(--space-5);
+}
+
+.chapter-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.chapter-section {
+  scroll-margin-top: 80px;
+}
+
+.chapter-section__heading {
+  margin-bottom: var(--space-3);
+}
+
+.reading-paragraph {
+  max-width: var(--reading-max-width);
+  margin: 0 0 var(--space-3);
+  color: var(--text-primary);
+}
+
+.reading-paragraph:last-child {
+  margin-bottom: 0;
+}
+
+.reading-block {
+  max-width: var(--reading-max-width);
+  margin: 0 0 var(--space-3);
+}
+
+.reading-block:last-child {
+  margin-bottom: 0;
+}
+
+.math-inline .katex {
+  color: var(--text-primary);
+  font-size: 1.04em;
+}
+
+.math-display {
+  padding: var(--space-3) 0;
+  overflow-x: auto;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.math-display .katex-display {
+  margin: 0;
+}
+
+/* Encarts pédagogiques (Callouts — Fiches & Proofs of method) */
+.chapter-callouts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.callout {
+  scroll-margin-top: 80px;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3) var(--space-4);
+}
+
+.callout__title {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 var(--space-2);
+}
+
+/* Tableaux éditoriaux — DESIGN.md §5.4 */
+.editorial-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  margin: var(--space-4) 0;
+}
+
+.editorial-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+}
+
+.editorial-table th {
+  background-color: var(--bg-subtle);
+  font-weight: 600;
+  text-align: left;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.editorial-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.editorial-table tr:last-child td {
+  border-bottom: none;
+}
+
+.editorial-table td.num,
+.editorial-table th.num {
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sommaire mobile (< 1024px) — DESIGN.md §5.5 */
+.mobile-toc {
+  margin-top: var(--space-4);
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+}
+
+.mobile-toc__summary {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+  padding: var(--space-1) 0;
+}
+
+.mobile-toc[open] .mobile-toc__summary {
+  margin-bottom: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--border-default);
+}
+
+/* Sommaire latéral droit Desktop (>= 1024px) — DESIGN.md §5.5 */
+.chapter-sidebar {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .chapter-downloads--mobile,
+  .mobile-toc {
+    display: none;
+  }
+
+  .chapter-sidebar {
+    display: block;
+    position: sticky;
+    top: 80px;
+  }
+}
+
+.chapter-sidebar__card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+}
+
+.sidebar-section + .sidebar-section {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-default);
+}
+
+.sidebar-section__title {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.toc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.toc-link {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  border-left: 2px solid transparent;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 6px var(--space-2);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast),
+    border-color var(--transition-fast);
+}
+
+.toc-link:hover {
+  color: var(--text-primary);
+  background-color: var(--bg-subtle);
+}
+
+.toc-link--sub {
+  padding-left: var(--space-4);
+  font-size: 0.8125rem;
+}
+
+.toc-link--active {
+  color: var(--accent);
+  background-color: var(--accent-subtle);
+  border-left-color: var(--accent);
+  font-weight: 500;
+}
+
+.toc-link--active:hover {
+  color: var(--accent);
+  background-color: var(--accent-subtle);
+}
+
+.sidebar-downloads {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sidebar-downloads__btn {
+  width: 100%;
+}
