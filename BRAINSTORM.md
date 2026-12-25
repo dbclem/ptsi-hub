@@ -1,7 +1,7 @@
 # BRAINSTORM.md — Journal de réflexion PTSI-Hub
 
 > **Propriétaire exclusif** : `brainstorming` (`.agents/brainstorming.md`)  
-> **Statut** : `VALIDE`
+> **Statut** : `VALIDE` (V1 `VALIDE`, V2 `VALIDE`)
 
 ---
 
@@ -68,3 +68,68 @@
 | `4. Parcours utilisateur` | Accueil enrichi (matières + derniers ajouts) ; clic sur un chapitre = ouverture directe du cours ; sommaire latéral à droite sur ordinateur pour accéder aux sections/ressources ; affichage adapté/allégé sur mobile à partir d'un catalogue unique. | Écran sommaire intermédiaire obligatoire écarté. Risque : surcharger l'accès mobile ou dupliquer la maintenance si les deux versions divergent trop. |
 | `5. Contraintes & limites` | Budget 0 € (100 % gratuit) ; structure modulable (matières, thèmes, chapitres, ressources ajoutables itérativement dans n'importe quel ordre) ; matières principales Maths/Physique/SI (+ annexes extensibles) ; souhait d'édition simple, idéalement depuis le site ; espaces interactifs incluant potentiellement de la 3D. | Hébergement payant écarté. Risque : complexité d'une édition web sécurisée (authentification auteur + stockage gratuit) combinée à des modules 3D en code. |
 | `6. Vision V1 vs V2` | **Piste A retenue** — V1 : hub de consultation partagée, arborescence modulable (Matières > Thèmes > Chapitres), lecture directe intégrée (cours, fiches, *proofs of method*), téléchargements Anki & PDF, sommaire latéral Desktop + vue mobile adaptée, intégration des espaces visuels interactifs/3D en code, ajout itératif par fichiers structurés côté auteur. V2 : espace auteur protégé d'édition depuis le site, recherche globale/filtres, multi-auteurs éventuel. | Édition depuis le site dès la V1 (Pistes B/C) écartée pour livrer rapidement une V1 exploitable sans complexité d'authentification/BDD. Risque : coexistence permanente de deux flux entre contenus/fichiers et modules 3D en code. |
+
+---
+
+## Cadrage V2
+
+### V2 — 1. Problème réel (acté)
+
+- **Décision tranchée** : combinaison **Piste A + Piste B** :
+  - **Piste A (côté auteur)** : fluidifier l'alimentation et la maintenance des contenus en permettant d'ajouter/modifier matières, thèmes, chapitres, textes et fichiers directement depuis le site (accès protégé).
+  - **Piste B (côté lecteur)** : accélérer l'accès aux ressources dans un catalogue qui grandit via une recherche globale transversale et des vues filtrées par type de ressource.
+- **Écarté** : **Piste C** (ouverture multi-auteurs / contributions externes) écartée du cœur V2.
+- **Risque identifié** : cumul de deux chantiers distincts (administration protégée + recherche/filtres) à cadrer strictement pour rester livrable sous contrainte `0 €`, sachant que les modules interactifs 3D restent gérés en code.
+
+### V2 — 2. Utilisateur & contexte d'usage (acté)
+
+- **Décision tranchée** :
+  - **Modèle auteur unique** confirmé pour la V2 (un seul accès éditeur protégé ; consultation partagée lecture seule ouverte aux élèves). Le **multi-auteurs** est officiellement reporté en **V3**.
+  - **Supports (Piste 3 adaptée)** :
+    - **Consultation, recherche globale et vues filtrées** : pleinement utilisables sur **Desktop et Mobile**.
+    - **Édition / administration** : complète et poussée sur **Desktop** ; sur **Mobile**, possibilité d'**ajouter** des éléments (matières, thèmes, chapitres, cours, ressources) et de faire des **modifications allégées** (interface simplifiée par rapport à l'ordinateur).
+- **Risque identifié** : maintenir une expérience mobile d'ajout/édition simple sans dupliquer la logique ni surcharger l'écran tactile.
+
+### V2 — 3. Fonctionnalités clés (acté)
+
+- **Décision tranchée (Piste 3)** :
+  - **Édition protégée (auteur unique)** :
+    - Gestion complète (création, modification, suppression) des matières, thèmes et chapitres (dont mots-clés de recherche).
+    - Édition des contenus textuels (`Cours`, `Fiche de révision`, `Proofs of method`) avec **prévisualisation en direct** (dont formules mathématiques) sur Desktop ; ajout et édition allégée sur Mobile.
+    - Ajout, remplacement et suppression des fichiers téléchargeables (`.apkg`, `.pdf`) ; rattachement/détachement d'un espace interactif 3D existant.
+    - Statut **Brouillon / Publié** : un chapitre en brouillon reste invisible en consultation publique jusqu'à publication.
+  - **Recherche & vues filtrées (consultation publique)** :
+    - Recherche globale sur **titres** (matières, thèmes, chapitres, sections) et **mots-clés** (pas de recherche plein texte dans le corps des cours).
+    - Vues filtrées transversales par **type de ressource** (`Anki`, `PDF`, `Fiche de révision`, `Proofs of method`, `Espace 3D`) combinables avec un filtre par **matière**.
+
+### V2 — 4. Parcours utilisateur (acté)
+
+- **Décision tranchée** :
+  - **Parcours Auteur (`Piste A2`)** : accès discret (route `/admin` ou lien discret en pied de page, invisible comme bouton principal pour les élèves) ; toute la gestion (arborescence, brouillons/publiés, édition, fichiers) se fait exclusivement dans l'espace `/admin`, sans raccourci contextuel « Modifier » sur les pages publiques.
+  - **Parcours Lecteur (`L1` ou `L2` à tester)** : accès à la recherche et aux vues filtrées accessible depuis n'importe quelle page (`L3` accueil-uniquement écartée) ; le choix d'ergonomie entre `L1` (champ en en-tête + page « Ressources » dédiée) et `L2` (palette modale combinée) reste ouvert à l'essai lors de la conception/validation.
+
+### V2 — 5. Contraintes & limites (acté)
+
+- **Décision tranchée (`Piste C2`)** :
+  - **Budget strictement 0 € (100 % gratuit)** maintenu.
+  - **Publication quasi instantanée via hébergement + base de données/stockage gratuits (`Piste C2`)** : structure, textes et fichiers (`.apkg`, `.pdf`) gérés dans les limites des quotas gratuits (option de lien externe reportée si un besoin ultérieur apparaît).
+  - **Sécurité & conformité** : un seul compte auteur pour `/admin`, aucune création de compte publique (consultation 100 % libre sans compte), exclusion stricte des TD et évaluations de professeurs, espaces 3D toujours développés en code (rattachables/détachables depuis `/admin`).
+- **Risque identifié** : quotas gratuits (espace de stockage fichiers, requêtes, éventuelle mise en veille) à surveiller en usage réel.
+
+### V2 — 6. Vision V2 vs V3 (acté)
+
+- **Décision tranchée (`Piste V2-A`)** :
+  - **Jalon 2.1 (Lecteur — Recherche & Vues filtrées)** : recherche globale sur titres (matières, thèmes, chapitres, sections) et mots-clés + vues filtrées transversales par type de ressource et par matière, accessible depuis n'importe quelle page (ergonomie `L1` ou `L2` testable).
+  - **Jalon 2.2 (Auteur — `/admin` protégé & BDD/stockage gratuits)** : passage vers un stockage/BDD gratuits à publication quasi instantanée (`Piste C2`), authentification auteur unique (sans création de compte publique), tableau de bord `/admin` discret (`Piste A2`), CRUD matières/thèmes/chapitres/mots-clés, édition textes avec prévisualisation en direct (formules mathématiques) sur Desktop + ajout et édition allégée sur Mobile, statut `Brouillon / Publié`, gestion des fichiers `.apkg`/`.pdf`, rattachement d'espaces 3D existants, et adaptation du branchement de la recherche/filtres sur la source dynamique.
+  - **Reporté en V3** : multi-auteurs / contributions partagées, recherche plein texte dans le corps des cours, liens externes pour fichiers très lourds (si quotas `C2` atteints), raccourci contextuel d'édition sur les pages publiques.
+
+### Arbitrages actés — V2
+
+| Étape | Décision tranchée | Option écartée / Risque identifié |
+| :--- | :--- | :--- |
+| `V2 — 1. Problème réel` | Combinaison **Piste A + Piste B** : édition protégée depuis le site + recherche globale et vues filtrées par type de ressource. | Piste C (multi-auteurs) écartée de la V2. Risque : cumul de deux chantiers à séquencer proprement sous budget `0 €`. |
+| `V2 — 2. Utilisateur & contexte` | **Auteur unique** (multi-auteurs en V3) ; consultation/recherche Desktop & Mobile ; édition complète sur Desktop + ajout et édition allégée sur Mobile (**Piste 3 adaptée**). | Édition complète sur Mobile et édition strictement Desktop-only écartées. Risque : surcharger l'interface mobile si l'édition n'y reste pas allégée. |
+| `V2 — 3. Fonctionnalités clés` | **Piste 3** : CRUD complet, statut `Brouillon / Publié`, prévisualisation en direct (dont formules mathématiques) sur Desktop, upload `.apkg`/`.pdf`, rattachement d'espaces 3D existants ; recherche sur **titres et mots-clés** + vues filtrées par type et matière. | Recherche plein texte dans le corps des cours et publication sans brouillon écartées. |
+| `V2 — 4. Parcours utilisateur` | Auteur : **Piste A2** (accès discret `/admin`, toute la gestion dans `/admin`, zéro raccourci sur pages publiques). Lecteur : accès permanent depuis toute page, **`L1` ou `L2` à tester**. | `L3` (accueil uniquement) et `A1` (bouton Modifier contextuel) écartés. |
+| `V2 — 5. Contraintes & limites` | **Piste C2** : budget strictement `0 €`, hébergement + BDD/stockage gratuits à publication quasi instantanée, zéro création de compte publique, zéro TD/évaluations, espaces 3D en code. | `C1` (publication asynchrone) et `C3` (lien externe) écartés pour le moment. Risque : quotas gratuits et mise en veille éventuelle à évaluer à l'usage. |
+| `V2 — 6. Vision V2 vs V3` | **Piste V2-A** : Jalon 2.1 (Recherche & Vues filtrées) puis Jalon 2.2 (`/admin` protégé & BDD gratuite `C2`). V3 : multi-auteurs, recherche plein texte, liens externes gros fichiers, édition contextuelle. | `V2-B` (Admin d'abord) et `V2-C` (bloc unique) écartés. Risque : légère adaptation du branchement de la recherche lors du passage à la BDD en Jalon 2.2. |

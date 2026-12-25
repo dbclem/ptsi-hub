@@ -9,8 +9,8 @@
 
 @media (min-width: 1024px) {
   .chapter-layout {
-    grid-template-columns: minmax(0, 1fr) var(--toc-width);
-    gap: var(--space-6);
+    grid-template-columns: minmax(0, 1fr) 250px;
+    gap: 36px;
   }
 
   .chapter-layout--single {
@@ -23,12 +23,12 @@
   background-color: var(--bg-surface);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  padding: var(--space-4);
+  padding: 20px 16px;
 }
 
 @media (min-width: 1024px) {
   .chapter-reading-card {
-    padding: var(--space-5);
+    padding: 32px 40px;
   }
 }
 
@@ -36,9 +36,13 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2);
-  padding-bottom: var(--space-4);
+  padding-bottom: 20px;
+  margin-bottom: 28px;
   border-bottom: 1px solid var(--border-default);
+}
+
+.chapter-header h1 {
+  margin-top: 12px;
 }
 
 .chapter-eyebrow {
@@ -47,14 +51,15 @@
   font-weight: 500;
   line-height: 1.4;
   letter-spacing: 0.04em;
-  color: var(--accent);
-  background-color: var(--accent-subtle);
+  color: var(--subject-accent);
+  background-color: var(--subject-accent-subtle);
+  border: 1px solid var(--subject-accent-border);
   border-radius: var(--radius-sm);
-  padding: 2px var(--space-2);
+  padding: 3px 10px;
 }
 
 .chapter-updated {
-  margin: 0;
+  margin: 8px 0 0;
   font-size: 0.875rem;
   color: var(--text-muted);
 }
@@ -63,8 +68,9 @@
 .chapter-tabs {
   display: flex;
   align-items: center;
-  gap: var(--space-4);
-  margin-top: var(--space-4);
+  gap: 20px;
+  margin-top: 0;
+  margin-bottom: 24px;
   border-bottom: 1px solid var(--border-default);
   overflow-x: auto;
   overflow-y: hidden;
@@ -90,13 +96,13 @@
 }
 
 .chapter-tab--active {
-  color: var(--accent);
+  color: var(--subject-accent);
   font-weight: 500;
-  border-bottom-color: var(--accent);
+  border-bottom: 2px solid var(--subject-accent);
 }
 
 .chapter-tab--active:hover {
-  color: var(--accent);
+  color: var(--subject-accent);
 }
 
 /* Actions de téléchargement direct */
@@ -104,31 +110,45 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-top: var(--space-4);
+  margin: 0 0 16px;
 }
 
 /* Corps de lecture */
 .chapter-body {
-  margin-top: var(--space-5);
+  margin-top: 0;
 }
 
 .chapter-sections {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
 }
 
 .chapter-section {
-  scroll-margin-top: 80px;
+  scroll-margin-top: 76px;
 }
 
 .chapter-section__heading {
-  margin-bottom: var(--space-3);
+  scroll-margin-top: 76px;
+}
+
+.chapter-section__heading--h2 {
+  margin: 40px 0 16px 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.chapter-section__heading--h3 {
+  margin: 28px 0 12px 0;
+}
+
+.chapter-section:first-child > .chapter-section__heading {
+  margin-top: 0;
 }
 
 .reading-paragraph {
-  max-width: var(--reading-max-width);
-  margin: 0 0 var(--space-3);
+  max-width: 66ch;
+  line-height: 1.72;
+  margin: 0 0 16px 0;
   color: var(--text-primary);
 }
 
@@ -137,8 +157,9 @@
 }
 
 .reading-block {
-  max-width: var(--reading-max-width);
-  margin: 0 0 var(--space-3);
+  max-width: 66ch;
+  line-height: 1.72;
+  margin: 0 0 16px 0;
 }
 
 .reading-block:last-child {
@@ -151,8 +172,15 @@
 }
 
 .math-display {
-  padding: var(--space-3) 0;
+  margin: 20px 0;
+  padding: 16px 20px;
+  background-color: var(--bg-primary);
+  border-left: 2px solid var(--subject-accent-border, var(--border-default));
+  border-radius: var(--radius-sm);
+  max-width: 100%;
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
   text-align: center;
   color: var(--text-primary);
 }
@@ -161,35 +189,77 @@
   margin: 0;
 }
 
-/* Encarts pédagogiques (Callouts — Fiches & Proofs of method) */
+.math-display .katex-display > .katex {
+  white-space: normal;
+  text-align: center;
+  max-width: 100%;
+}
+
+.math-display .katex-display > .katex > .katex-html {
+  display: inline-block;
+  max-width: 100%;
+  line-height: 1.8;
+}
+
+.math-display .katex-display > .katex > .katex-html > .base {
+  margin: 2px 0;
+}
+
+@media (max-width: 767px) {
+  .math-display {
+    padding: 14px 14px;
+  }
+
+  .math-display .katex {
+    font-size: 0.94em;
+  }
+}
+
+/* Encarts pédagogiques (Callouts — Cours, Fiches & Proofs of method) */
 .chapter-callouts {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 20px;
 }
 
 .callout {
-  scroll-margin-top: 80px;
-  background-color: var(--bg-subtle);
+  scroll-margin-top: 76px;
+  background-color: var(--accent-subtle);
   border: 1px solid var(--border-default);
   border-left: 3px solid var(--accent);
   border-radius: var(--radius-sm);
-  padding: var(--space-3) var(--space-4);
+  padding: 16px 20px;
+}
+
+.callout--method {
+  background-color: var(--accent-teal-subtle);
+  border-left-color: var(--accent-teal);
+}
+
+.callout--warning {
+  background-color: var(--accent-terracotta-subtle);
+  border-left-color: var(--accent-terracotta);
 }
 
 .callout__title {
   font-size: 1.0625rem;
   font-weight: 600;
   color: var(--text-primary);
-  margin: 0 0 var(--space-2);
+  margin: 0 0 10px;
+}
+
+.callout > *:last-child,
+.callout .math-content > *:last-child {
+  margin-bottom: 0;
 }
 
 /* Tableaux éditoriaux — DESIGN.md §5.4 */
 .editorial-table-wrap {
   overflow-x: auto;
+  max-width: 100%;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
-  margin: var(--space-4) 0;
+  margin: 24px 0;
 }
 
 .editorial-table {
@@ -202,16 +272,20 @@
   background-color: var(--bg-subtle);
   font-weight: 600;
   text-align: left;
-  padding: var(--space-2) var(--space-3);
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border-default);
 }
 
 .editorial-table td {
-  padding: var(--space-2) var(--space-3);
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border-default);
 }
 
-.editorial-table tr:last-child td {
+.editorial-table tbody tr:nth-child(even) {
+  background-color: var(--bg-primary);
+}
+
+.editorial-table tbody tr:last-child td {
   border-bottom: none;
 }
 
@@ -222,9 +296,130 @@
   font-variant-numeric: tabular-nums;
 }
 
+.editorial-table td.align-center,
+.editorial-table th.align-center {
+  text-align: center;
+}
+
+.editorial-table td.align-right,
+.editorial-table th.align-right {
+  text-align: right;
+}
+
+/* Rendu Markdown riche — DESIGN.md §5.4 */
+.reading-h4 {
+  margin: 20px 0 8px 0;
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.reading-h5 {
+  margin: 16px 0 8px 0;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.reading-hr {
+  border: 0;
+  border-top: 1px solid var(--border-default);
+  margin: 28px 0;
+}
+
+.reading-strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.reading-blockquote {
+  margin: 20px 0;
+  max-width: 66ch;
+}
+
+.reading-blockquote > *:last-child {
+  margin-bottom: 0;
+}
+
+.reading-list {
+  margin: 12px 0 20px 0;
+  padding-left: 24px;
+  max-width: 66ch;
+  line-height: 1.72;
+  color: var(--text-primary);
+}
+
+.reading-list--nested {
+  margin: 8px 0 0 0;
+}
+
+.reading-list__item + .reading-list__item {
+  margin-top: 8px;
+}
+
+.reading-inline-code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: 3px;
+  padding: 1px 5px;
+  color: var(--text-primary);
+}
+
+.reading-code-block {
+  overflow-x: auto;
+  max-width: 100%;
+  background-color: var(--bg-subtle);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  padding: 14px 18px;
+  margin: 20px 0;
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text-primary);
+}
+
+/* Démonstrations repliables (<details>) — DESIGN.md §5.4 */
+.reading-details {
+  margin: 20px 0;
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.reading-details__summary {
+  background-color: var(--bg-subtle);
+  padding: 10px 16px;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.reading-details__body {
+  padding: 16px 20px;
+  background-color: var(--bg-surface);
+  border-top: 1px solid var(--border-default);
+}
+
+.reading-details__body > *:last-child {
+  margin-bottom: 0;
+}
+
+.reading-list__nested-blocks {
+  margin-top: 10px;
+}
+
 /* Sommaire mobile (< 1024px) — DESIGN.md §5.5 */
 .mobile-toc {
-  margin-top: var(--space-4);
+  margin: 0 0 20px;
   background-color: var(--bg-subtle);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-sm);
@@ -293,7 +488,7 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .toc-link {
@@ -326,15 +521,15 @@
 }
 
 .toc-link--active {
-  color: var(--accent);
-  background-color: var(--accent-subtle);
-  border-left-color: var(--accent);
+  color: var(--subject-accent);
+  background-color: var(--subject-accent-subtle);
+  border-left-color: var(--subject-accent);
   font-weight: 500;
 }
 
 .toc-link--active:hover {
-  color: var(--accent);
-  background-color: var(--accent-subtle);
+  color: var(--subject-accent);
+  background-color: var(--subject-accent-subtle);
 }
 
 .sidebar-downloads {

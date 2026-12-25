@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Chapter, ChapterWithSubject, ContentSection } from '../catalog';
+import { InteractiveFallback, InteractivePanel } from '../components/InteractivePanel';
 import { MathContent, MathInlineText } from '../components/MathContent';
-import { getInteractiveComponent } from '../components/interactiveRegistry';
+import { getInteractiveModule } from '../components/interactiveRegistry';
 
 export type ChapterTabKey = 'cours' | 'fiche' | 'proofsOfMethod' | 'interactiveId';
 
@@ -61,11 +62,11 @@ function CourseSections({ sections }: { sections: ContentSection[] }) {
       {sections.map((section) => (
         <section key={section.id} id={section.id} className="chapter-section">
           {section.level === 3 ? (
-            <h3 className="chapter-section__heading">
+            <h3 className="chapter-section__heading chapter-section__heading--h3">
               <MathInlineText text={section.title} />
             </h3>
           ) : (
-            <h2 className="chapter-section__heading">
+            <h2 className="chapter-section__heading chapter-section__heading--h2">
               <MathInlineText text={section.title} />
             </h2>
           )}
@@ -76,11 +77,24 @@ function CourseSections({ sections }: { sections: ContentSection[] }) {
   );
 }
 
-function CalloutSections({ sections }: { sections: ContentSection[] }) {
+function CalloutSections({
+  sections,
+  variant = 'default',
+}: {
+  sections: ContentSection[];
+  variant?: 'default' | 'method' | 'warning';
+}) {
+  const variantClass =
+    variant === 'warning'
+      ? ' callout--warning'
+      : variant === 'method'
+        ? ' callout--method'
+        : '';
+
   return (
     <div className="chapter-callouts">
       {sections.map((section) => (
-        <section key={section.id} id={section.id} className="callout">
+        <section key={section.id} id={section.id} className={`callout${variantClass}`}>
           <h2 className="callout__title">
             <MathInlineText text={section.title} />
           </h2>
@@ -93,18 +107,26 @@ function CalloutSections({ sections }: { sections: ContentSection[] }) {
 
 interface ChapterPageProps {
   entry: ChapterWithSubject;
+  initialTab?: ChapterTabKey;
+  initialSectionId?: string;
 }
 
-export function ChapterPage({ entry }: ChapterPageProps) {
+export function ChapterPage({ entry, initialTab, initialSectionId }: ChapterPageProps) {
   const { subjectSlug, subjectName, chapter } = entry;
   const tabs = getAvailableChapterTabs(chapter);
   const defaultTab = getDefaultChapterTab(chapter);
-  const [activeTab, setActiveTab] = useState<ChapterTabKey | null>(defaultTab);
+  const resolvedInitialTab =
+    initialTab && tabs.some((t) => t.key === initialTab) ? initialTab : defaultTab;
+  const [activeTab, setActiveTab] = useState<ChapterTabKey | null>(resolvedInitialTab);
   const mobileTocRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
-    setActiveTab(getDefaultChapterTab(chapter));
-  }, [subjectSlug, chapter.slug]);
+    const nextTab =
+      initialTab && tabs.some((t) => t.key === initialTab)
+        ? initialTab
+        : getDefaultChapterTab(chapter);
+    setActiveTab(nextTab);
+  }, [subjectSlug, chapter.slug, initialTab]);
 
   const currentTab: ChapterTabKey | null =
     activeTab && tabs.some((t) => t.key === activeTab) ? activeTab : defaultTab;
@@ -114,6 +136,17 @@ export function ChapterPage({ entry }: ChapterPageProps) {
     courseSections[0]?.id ?? null,
   );
   const pendingScrollIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!initialSectionId) return;
+    const targetEl = document.getElementById(initialSectionId);
+    if (targetEl) {
+      if (currentTab === 'cours') {
+        setActiveSectionId(initialSectionId);
+      }
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [subjectSlug, chapter.slug, currentTab, initialSectionId]);
 
   useEffect(() => {
     setActiveSectionId(courseSections[0]?.id ?? null);
@@ -180,11 +213,16 @@ export function ChapterPage({ entry }: ChapterPageProps) {
     : subjectName.toUpperCase();
 
   return (
-    <div className={`chapter-layout${hasSidebar ? '' : ' chapter-layout--single'}`}>
+    <div
+      className={`chapter-layout${hasSidebar ? '' : ' chapter-layout--single'}`}
+      data-subject={subjectSlug}
+    >
       <article className="chapter-reading-card">
         <header className="chapter-header">
           <span className="chapter-eyebrow mono">{eyebrow}</span>
-          <h1>{chapter.title}</h1>
+          <h1>
+            <MathInlineText text={chapter.title} />
+          </h1>
           <p className="chapter-updated">
             Mis à jour le{' '}
             <time className="mono" dateTime={chapter.updatedAt}>
@@ -273,22 +311,30 @@ export function ChapterPage({ entry }: ChapterPageProps) {
           )}
 
           {currentTab === 'proofsOfMethod' && chapter.resources.proofsOfMethod && (
-            <CalloutSections sections={chapter.resources.proofsOfMethod.sections} />
+            <CalloutSections
+              sections={chapter.resources.proofsOfMethod.sections}
+              variant="warning"
+            />
           )}
 
           {currentTab === 'interactiveId' && chapter.resources.interactiveId && (() => {
-            const InteractiveComponent = getInteractiveComponent(chapter.resources.interactiveId);
-            if (InteractiveComponent) {
-              return <InteractiveComponent />;
+            const mod = getInteractiveModule(chapter.resources.interactiveId);
+            if (!mod) {
+              return <InteractiveFallback id={chapter.resources.interactiveId} inline={false} />;
+            }
+            const InteractiveComponent = mod.component;
+            if (mod.selfFramed) {
+              return <InteractiveComponent inline={false} />;
             }
             return (
-              <section className="callout" aria-label="Espace visuel interactif 3D">
-                <h2 className="callout__title">Espace visuel interactif 3D</h2>
-                <p className="reading-paragraph">
-                  Module interactif non enregistré :{' '}
-                  <code className="mono">{chapter.resources.interactiveId}</code>.
-                </p>
-              </section>
+              <InteractivePanel
+                title={mod.label}
+                theme={mod.theme}
+                badge={mod.badge}
+                inline={false}
+              >
+                <InteractiveComponent inline={false} />
+              </InteractivePanel>
             );
           })()}
         </div>

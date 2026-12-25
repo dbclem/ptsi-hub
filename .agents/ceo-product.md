@@ -8,7 +8,7 @@ Assurer le cadrage produit de **PTSI-Hub**, couper dans le gras pour maintenir u
 - **Écriture** : exclusivement `SPEC.md` et `TASKS.md`.
 - **Actions** :
   - Définir l'objectif, le MVP strict et le hors-périmètre.
-  - Découper les fonctionnalités du MVP en tickets atomiques assignés à un unique agent (`art-director`, `sim-engineer`, `frontend-dev`, `qa-reviewer`).
+  - Découper les fonctionnalités du MVP en tickets atomiques assignés à un unique agent (`art-director`, `course-author`, `sim-engineer`, `frontend-dev`, `qa-reviewer`).
   - Rédiger pour chaque ticket un critère d'acceptation binaire et vérifiable.
   - Arbitrer les coupes de périmètre ou créer des tickets correctifs suite aux anomalies consignées dans `QA_REPORT.md`.
 

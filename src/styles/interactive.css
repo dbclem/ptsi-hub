@@ -1,0 +1,375 @@
+/* Cadre unifié InteractivePanel — DESIGN.md §8.3 */
+
+.interactive-panel {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-top: 3px solid var(--subject-accent, var(--accent));
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: none;
+  max-width: 100%;
+}
+
+.interactive-panel--inline {
+  margin: var(--space-5) 0;
+}
+
+.interactive-panel--standalone {
+  margin: 0;
+}
+
+/* Bandeau supérieur (Header) */
+.interactive-panel__header {
+  min-height: 42px;
+  padding: var(--space-2) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.interactive-panel--light .interactive-panel__header {
+  background-color: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-default);
+  color: var(--text-primary);
+}
+
+.interactive-panel--dark .interactive-panel__header {
+  background-color: var(--canvas-3d-header);
+  border-bottom: 1px solid var(--canvas-3d-header-border);
+  color: var(--canvas-3d-header-text);
+}
+
+.interactive-panel__heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.interactive-panel__badge {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  white-space: nowrap;
+}
+
+.interactive-panel--light .interactive-panel__badge {
+  color: var(--subject-accent, var(--accent));
+  background-color: var(--subject-accent-subtle, var(--accent-subtle));
+  border: 1px solid var(--subject-accent-border, var(--accent-border));
+}
+
+.interactive-panel--dark .interactive-panel__badge {
+  color: #E6EDF3;
+  background-color: #252C37;
+  border: 1px solid #3A4352;
+}
+
+.interactive-panel__title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.interactive-panel--light .interactive-panel__title {
+  color: var(--text-primary);
+}
+
+.interactive-panel--dark .interactive-panel__title {
+  color: var(--canvas-3d-header-text);
+}
+
+.interactive-panel__header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.interactive-panel__reset-btn {
+  appearance: none;
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  min-height: 32px;
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+
+.interactive-panel--light .interactive-panel__reset-btn {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+
+.interactive-panel--light .interactive-panel__reset-btn:hover {
+  background-color: var(--bg-primary);
+  border-color: var(--text-primary);
+}
+
+.interactive-panel--dark .interactive-panel__reset-btn {
+  background-color: transparent;
+  color: #E6EDF3;
+  border: 1px solid #3A4352;
+}
+
+.interactive-panel--dark .interactive-panel__reset-btn:hover {
+  background-color: #252C37;
+  border-color: #6E7681;
+}
+
+/* Zone de visualisation (Viewport / Stage) */
+.interactive-panel__stage {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+}
+
+.interactive-panel--light .interactive-panel__stage {
+  background-color: var(--bg-surface);
+}
+
+.interactive-panel--dark .interactive-panel__stage {
+  background-color: var(--canvas-3d-bg);
+  min-height: 300px;
+}
+
+@media (min-width: 1024px) {
+  .interactive-panel--dark .interactive-panel__stage {
+    min-height: 400px;
+  }
+}
+
+.interactive-panel__canvas-2d {
+  display: block;
+  width: 100%;
+  height: 280px;
+}
+
+@media (min-width: 768px) {
+  .interactive-panel__canvas-2d {
+    height: 360px;
+  }
+}
+
+.interactive-panel__canvas-3d {
+  display: block;
+  width: 100%;
+  height: 300px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.interactive-panel__canvas-3d:active {
+  cursor: grabbing;
+}
+
+@media (min-width: 1024px) {
+  .interactive-panel__canvas-3d {
+    height: auto;
+    aspect-ratio: 16 / 10;
+    min-height: 400px;
+  }
+}
+
+/* Bandeau Légende & Grandeurs calculées (Readout) */
+.interactive-panel__info {
+  background-color: var(--bg-primary);
+  border-top: 1px solid var(--border-default);
+  padding: 10px var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+
+.interactive-panel__legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  font-size: 0.8125rem;
+  color: var(--text-primary);
+}
+
+.interactive-panel__legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.interactive-panel__swatch {
+  width: 10px;
+  height: 3px;
+  border-radius: 1px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.interactive-panel__swatch--dashed {
+  height: 0;
+  border-top-width: 2px;
+  border-top-style: dashed;
+  background-color: transparent;
+}
+
+.interactive-panel__readouts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+}
+
+.interactive-panel__readout {
+  white-space: nowrap;
+}
+
+.interactive-panel__readout-label {
+  color: var(--text-muted);
+}
+
+.interactive-panel__readout-value {
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* Barre de contrôles (Parameters) */
+.interactive-panel__controls {
+  background-color: var(--bg-subtle);
+  border-top: 1px solid var(--border-default);
+  padding: 14px var(--space-4);
+}
+
+.interactive-panel__control-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: end;
+}
+
+@media (min-width: 768px) {
+  .interactive-panel__control-grid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: var(--space-3) var(--space-4);
+  }
+}
+
+.interactive-panel__control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.interactive-panel__control-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.interactive-panel__control-label {
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.interactive-panel__control-value {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.interactive-panel__range {
+  width: 100%;
+  margin: 0;
+  min-height: 28px;
+  accent-color: var(--subject-accent, var(--accent));
+  cursor: pointer;
+}
+
+.interactive-panel__select {
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.interactive-panel__segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.interactive-panel__segmented-btn {
+  appearance: none;
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 6px 10px;
+  font-family: var(--font-sans);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.interactive-panel__segmented-btn:hover {
+  background-color: var(--bg-primary);
+  border-color: var(--border-strong);
+}
+
+.interactive-panel__segmented-btn[aria-pressed='true'] {
+  background-color: var(--subject-accent, var(--accent));
+  border-color: var(--subject-accent, var(--accent));
+  color: var(--text-on-accent);
+}
+
+@media (min-width: 768px) {
+  .interactive-panel__select,
+  .interactive-panel__segmented-btn {
+    min-height: 40px;
+  }
+}
+
+/* État de repli (Fallback — ID inconnu ou non enregistré) */
+.interactive-fallback {
+  margin: var(--space-4) 0;
+  background-color: var(--status-warn-bg);
+  border: 1px solid var(--border-default);
+  border-left: 3px solid var(--status-warn);
+  border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4);
+  color: var(--status-warn);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.interactive-fallback--standalone {
+  margin: 0;
+}

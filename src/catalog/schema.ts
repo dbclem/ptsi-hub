@@ -1,12 +1,21 @@
 export type SubjectCategory = 'Principale' | 'Annexe';
 
+export type ChapterStatus = 'draft' | 'published';
+
+export type TextResourceKey = 'cours' | 'fiche' | 'proofsOfMethod';
+
 export type ChapterResourceKey =
-  | 'cours'
-  | 'fiche'
-  | 'proofsOfMethod'
+  | TextResourceKey
   | 'interactiveId'
   | 'ankiUrl'
   | 'pdfUrl';
+
+export type FilterableResourceType =
+  | 'ankiUrl'
+  | 'pdfUrl'
+  | 'fiche'
+  | 'proofsOfMethod'
+  | 'interactiveId';
 
 export interface ContentSection {
   id: string;
@@ -32,7 +41,10 @@ export interface Chapter {
   slug: string;
   title: string;
   theme?: string;
+  keywords?: string[];
+  status?: ChapterStatus;
   updatedAt: string;
+  sortOrder?: number;
   resources: ChapterResources;
 }
 
@@ -41,6 +53,8 @@ export interface Subject {
   name: string;
   category: SubjectCategory;
   description?: string;
+  sortOrder?: number;
+  themeOrder?: string[];
   chapters: Chapter[];
 }
 

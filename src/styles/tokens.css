@@ -1,5 +1,5 @@
 :root {
-  /* Palette sobre — DESIGN.md §2 */
+  /* Palette sobre (enrichie Jalon 2.3 — 3 accents académiques) — DESIGN.md §2 */
   --bg-primary: #F8F9FA;
   --bg-surface: #FFFFFF;
   --bg-subtle: #F1F3F5;
@@ -7,14 +7,45 @@
   --border-strong: #76808A;
   --text-primary: #1A1D21;
   --text-muted: #525B65;
+  --text-on-accent: #FFFFFF;
+
+  /* 1. Bleu encre (Primaire — global & Maths) */
   --accent: #1D3557;
   --accent-hover: #152842;
   --accent-subtle: #EFF3F8;
-  --text-on-accent: #FFFFFF;
+  --accent-border: #C2D1E5;
+
+  /* 2. Sarcelle académique (Secondaire — Physique & Chimie) */
+  --accent-teal: #0F5C5C;
+  --accent-teal-hover: #0A4545;
+  --accent-teal-subtle: #EEF6F6;
+  --accent-teal-border: #B7D6D6;
+
+  /* 3. Terre cuite (Tertiaire — Sciences de l'Ingénieur) */
+  --accent-terracotta: #9A3B1B;
+  --accent-terracotta-hover: #7C2E14;
+  --accent-terracotta-subtle: #FBF2EE;
+  --accent-terracotta-border: #E5C5B8;
+
+  /* Ardoise neutre (Matières annexes) */
+  --accent-slate: #475569;
+  --accent-slate-subtle: #F1F5F9;
+  --accent-slate-border: #CBD5E1;
+
+  /* Variables locales par matière (défaut : Bleu encre) */
+  --subject-accent: var(--accent);
+  --subject-accent-subtle: var(--accent-subtle);
+  --subject-accent-border: var(--accent-border);
+
+  /* États système */
   --status-ok: #1E6B3A;
   --status-ok-bg: #ECF7F0;
+  --status-warn: #8A4B08;
+  --status-warn-bg: #FEF7EC;
   --status-error: #B42318;
+  --status-error-hover: #912018;
   --status-error-bg: #FEF3F2;
+  --overlay-backdrop: rgba(26, 29, 33, 0.45);
   --canvas-3d-header: #1B2028;
   --canvas-3d-bg: #14171A;
 
@@ -50,4 +81,29 @@
   --reading-max-width: 68ch;
   --toc-width: 260px;
   --transition-fast: 150ms ease;
+}
+
+/* Accents disciplinaires par matière — DESIGN.md §2.2 */
+[data-subject] {
+  --subject-accent: var(--accent-slate);
+  --subject-accent-subtle: var(--accent-slate-subtle);
+  --subject-accent-border: var(--accent-slate-border);
+}
+
+[data-subject='maths'] {
+  --subject-accent: var(--accent);
+  --subject-accent-subtle: var(--accent-subtle);
+  --subject-accent-border: var(--accent-border);
+}
+
+[data-subject='physique'] {
+  --subject-accent: var(--accent-teal);
+  --subject-accent-subtle: var(--accent-teal-subtle);
+  --subject-accent-border: var(--accent-teal-border);
+}
+
+[data-subject='si'] {
+  --subject-accent: var(--accent-terracotta);
+  --subject-accent-subtle: var(--accent-terracotta-subtle);
+  --subject-accent-border: var(--accent-terracotta-border);
 }

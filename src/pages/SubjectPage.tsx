@@ -1,9 +1,12 @@
+import { useEffect } from 'react';
 import { getChapterResourceBadges, type Chapter, type LoadedCatalog, type Subject } from '../catalog';
+import { MathInlineText } from '../components/MathContent';
 import { chapterHref } from '../router';
 
 interface SubjectPageProps {
   catalog: LoadedCatalog;
   subject: Subject;
+  initialTheme?: string;
 }
 
 function formatDate(isoDate: string): string {
@@ -35,7 +38,9 @@ function ChapterList({ subjectSlug, chapters }: { subjectSlug: string; chapters:
             href={chapterHref(subjectSlug, chapter.slug)}
           >
             <div className="chapter-row__main">
-              <span className="chapter-row__title">{chapter.title}</span>
+              <span className="chapter-row__title">
+                <MathInlineText text={chapter.title} />
+              </span>
               {badges.length > 0 && (
                 <div className="chapter-row__badges" aria-label="Ressources disponibles">
                   {badges.map((badge) => (
@@ -56,17 +61,26 @@ function ChapterList({ subjectSlug, chapters }: { subjectSlug: string; chapters:
   );
 }
 
-export function SubjectPage({ catalog, subject }: SubjectPageProps) {
+export function SubjectPage({ catalog, subject, initialTheme }: SubjectPageProps) {
   const { ungrouped, themes } = catalog.groupChaptersByTheme(subject.slug);
 
+  useEffect(() => {
+    if (!initialTheme) return;
+    const el = document.getElementById(`theme-${initialTheme}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [subject.slug, initialTheme]);
+
   return (
-    <div className="subject-page">
+    <div className="subject-page" data-subject={subject.slug}>
       <header className="subject-page__header">
         <div className="subject-page__title-row">
           <h1>{subject.name}</h1>
-          <span className="subject-page__meta">
-            {subject.category} · {formatChapterCount(subject.chapters.length)}
-          </span>
+          <div className="subject-page__meta">
+            <span className="badge badge--subject">{subject.category}</span>
+            <span className="mono">{formatChapterCount(subject.chapters.length)}</span>
+          </div>
         </div>
         {subject.description && <p className="subject-page__description">{subject.description}</p>}
       </header>

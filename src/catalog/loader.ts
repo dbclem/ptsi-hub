@@ -3,6 +3,7 @@ import type {
   Chapter,
   ChapterResourceKey,
   ChapterResources,
+  ChapterStatus,
   ChapterWithSubject,
   ContentSection,
   GroupedSubjectChapters,
@@ -28,6 +29,11 @@ export class CatalogValidationError extends Error {
     super(message);
     this.name = 'CatalogValidationError';
   }
+}
+
+export interface LoadCatalogOptions {
+  /** Par défaut `false` : exclut strictement tout chapitre au statut `'draft'` des vues publiques. */
+  includeDrafts?: boolean;
 }
 
 function normalizeTextResource(
@@ -70,6 +76,81 @@ function normalizeOptionalString(value: string | undefined): string | undefined 
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function normalizeKeywords(
+  keywords: string[] | undefined,
+  context: string,
+): string[] | undefined {
+  if (keywords === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(keywords)) {
+    throw new CatalogValidationError(`${context}: keywords doit être un tableau de chaînes.`);
+  }
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (let index = 0; index < keywords.length; index += 1) {
+    const entry = keywords[index];
+    if (typeof entry !== 'string') {
+      throw new CatalogValidationError(`${context}.keywords[${index}]: doit être une chaîne.`);
+    }
+    const trimmed = entry.trim();
+    if (trimmed.length === 0) {
+      continue;
+    }
+    const dedupeKey = trimmed.toLocaleLowerCase('fr');
+    if (!seen.has(dedupeKey)) {
+      seen.add(dedupeKey);
+      normalized.push(trimmed);
+    }
+  }
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+function normalizeStatus(status: ChapterStatus | undefined, context: string): ChapterStatus {
+  if (status === undefined) {
+    return 'published';
+  }
+  if (status !== 'draft' && status !== 'published') {
+    throw new CatalogValidationError(`${context}: status doit être "draft" ou "published".`);
+  }
+  return status;
+}
+
+function normalizeSortOrder(sortOrder: number | undefined, context: string): number | undefined {
+  if (sortOrder === undefined) {
+    return undefined;
+  }
+  if (typeof sortOrder !== 'number' || !Number.isFinite(sortOrder)) {
+    throw new CatalogValidationError(`${context}: sortOrder doit être un nombre fini.`);
+  }
+  return sortOrder;
+}
+
+function normalizeThemeOrder(
+  themeOrder: string[] | undefined,
+  context: string,
+): string[] | undefined {
+  if (themeOrder === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(themeOrder)) {
+    throw new CatalogValidationError(`${context}: themeOrder doit être un tableau de chaînes.`);
+  }
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (let index = 0; index < themeOrder.length; index += 1) {
+    const entry = themeOrder[index];
+    if (typeof entry !== 'string') {
+      throw new CatalogValidationError(`${context}.themeOrder[${index}]: doit être une chaîne.`);
+    }
+    const trimmed = entry.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized.length > 0 ? normalized : undefined;
 }
 
 function normalizeResources(resources: ChapterResources, context: string): ChapterResources {
@@ -117,6 +198,10 @@ export function hasResource(resources: ChapterResources, key: ChapterResourceKey
   return Array.isArray(value.sections) && value.sections.length > 0;
 }
 
+export function isPublishedChapter(chapter: Chapter): boolean {
+  return (chapter.status ?? 'published') === 'published';
+}
+
 export interface LoadedCatalog {
   subjects: ReadonlyArray<Subject>;
   getSubject(subjectSlug: string): Subject | undefined;
@@ -125,13 +210,14 @@ export interface LoadedCatalog {
   groupChaptersByTheme(subjectSlug: string): GroupedSubjectChapters;
 }
 
-export function loadCatalog(raw: Catalog): LoadedCatalog {
+export function loadCatalog(raw: Catalog, options: LoadCatalogOptions = {}): LoadedCatalog {
   if (!raw || !Array.isArray(raw.subjects)) {
     throw new CatalogValidationError('Le catalogue doit contenir un tableau "subjects".');
   }
 
+  const includeDrafts = options.includeDrafts === true;
   const seenSubjects = new Set<string>();
-  const subjects: Subject[] = raw.subjects.map((subject, subjectIndex) => {
+  const indexedSubjects = raw.subjects.map((subject, subjectIndex) => {
     const slug = subject.slug?.trim();
     const name = subject.name?.trim();
     if (!slug) {
@@ -154,8 +240,11 @@ export function loadCatalog(raw: Catalog): LoadedCatalog {
       throw new CatalogValidationError(`subjects["${slug}"]: chapters doit être un tableau.`);
     }
 
+    const subjectSortOrder = normalizeSortOrder(subject.sortOrder, `subjects["${slug}"]`);
+    const themeOrder = normalizeThemeOrder(subject.themeOrder, `subjects["${slug}"]`);
+
     const seenChapters = new Set<string>();
-    const chapters: Chapter[] = subject.chapters.map((chapter, chapterIndex) => {
+    const indexedChapters = subject.chapters.map((chapter, chapterIndex) => {
       const chSlug = chapter.slug?.trim();
       const chTitle = chapter.title?.trim();
       const chUpdatedAt = chapter.updatedAt?.trim();
@@ -181,19 +270,42 @@ export function loadCatalog(raw: Catalog): LoadedCatalog {
       }
 
       const theme = normalizeOptionalString(chapter.theme);
+      const keywords = normalizeKeywords(chapter.keywords, ctx);
+      const status = normalizeStatus(chapter.status, ctx);
+      const chSortOrder = normalizeSortOrder(chapter.sortOrder, ctx);
       const resources = normalizeResources(chapter.resources, ctx);
 
       const normalizedChapter: Chapter = {
         slug: chSlug,
         title: chTitle,
+        status,
         updatedAt: chUpdatedAt,
         resources,
       };
       if (theme !== undefined) {
         normalizedChapter.theme = theme;
       }
-      return normalizedChapter;
+      if (keywords !== undefined) {
+        normalizedChapter.keywords = keywords;
+      }
+      if (chSortOrder !== undefined) {
+        normalizedChapter.sortOrder = chSortOrder;
+      }
+      return { chapter: normalizedChapter, index: chapterIndex };
     });
+
+    const filteredChapters = includeDrafts
+      ? indexedChapters
+      : indexedChapters.filter(({ chapter }) => isPublishedChapter(chapter));
+
+    filteredChapters.sort((a, b) => {
+      const orderA = a.chapter.sortOrder ?? a.index;
+      const orderB = b.chapter.sortOrder ?? b.index;
+      if (orderA !== orderB) return orderA - orderB;
+      return a.index - b.index;
+    });
+
+    const chapters: Chapter[] = filteredChapters.map(({ chapter }) => chapter);
 
     const normalizedSubject: Subject = {
       slug,
@@ -205,8 +317,23 @@ export function loadCatalog(raw: Catalog): LoadedCatalog {
     if (description !== undefined) {
       normalizedSubject.description = description;
     }
-    return normalizedSubject;
+    if (subjectSortOrder !== undefined) {
+      normalizedSubject.sortOrder = subjectSortOrder;
+    }
+    if (themeOrder !== undefined) {
+      normalizedSubject.themeOrder = themeOrder;
+    }
+    return { subject: normalizedSubject, index: subjectIndex };
   });
+
+  indexedSubjects.sort((a, b) => {
+    const orderA = a.subject.sortOrder ?? a.index;
+    const orderB = b.subject.sortOrder ?? b.index;
+    if (orderA !== orderB) return orderA - orderB;
+    return a.index - b.index;
+  });
+
+  const subjects: Subject[] = indexedSubjects.map(({ subject }) => subject);
 
   const subjectBySlug = new Map<string, Subject>(subjects.map((s) => [s.slug, s]));
 
@@ -267,10 +394,24 @@ export function loadCatalog(raw: Catalog): LoadedCatalog {
         }
       }
 
-      const themes: ThemeGroup[] = Array.from(themeMap.entries()).map(([name, chapters]) => ({
-        name,
-        chapters,
-      }));
+      const themes: ThemeGroup[] = [];
+      const emitted = new Set<string>();
+
+      if (subject.themeOrder && subject.themeOrder.length > 0) {
+        for (const themeName of subject.themeOrder) {
+          const chapters = themeMap.get(themeName);
+          if (chapters && chapters.length > 0 && !emitted.has(themeName)) {
+            themes.push({ name: themeName, chapters });
+            emitted.add(themeName);
+          }
+        }
+      }
+
+      for (const [name, chapters] of themeMap.entries()) {
+        if (!emitted.has(name)) {
+          themes.push({ name, chapters });
+        }
+      }
 
       return { ungrouped, themes };
     },

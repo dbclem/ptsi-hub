@@ -7,6 +7,7 @@ import {
   type HelicalParams,
   type Vec3,
 } from '../sim';
+import { InteractivePanel, type InteractiveLegendItem, type InteractiveReadoutItem } from './InteractivePanel';
 
 interface CameraState {
   yaw: number;
@@ -114,10 +115,24 @@ function formatVec(v: Vec3): string {
   return `(${formatNum(v.x)}, ${formatNum(v.y)}, ${formatNum(v.z)})`;
 }
 
-export function Kinematics3DViewer() {
+const LEGEND_ITEMS: ReadonlyArray<InteractiveLegendItem> = [
+  { label: 'Trajectoire', color: COLOR_TRAJECTORY },
+  { label: 'Position OM', color: COLOR_POSITION },
+  { label: 'Vitesse v', color: COLOR_VELOCITY },
+  { label: 'Accélération a', color: COLOR_ACCELERATION },
+];
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+export function Kinematics3DViewer({ inline = false }: { inline?: boolean } = {}) {
   const [params, setParams] = useState<HelicalParams>(DEFAULT_HELICAL_PARAMS);
   const [t, setT] = useState<number>(0);
-  const [playing, setPlaying] = useState<boolean>(true);
+  const [playing, setPlaying] = useState<boolean>(() => !prefersReducedMotion());
   const [camera, setCamera] = useState<CameraState>(DEFAULT_CAMERA);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -340,47 +355,24 @@ export function Kinematics3DViewer() {
     }));
   };
 
+  const readouts: InteractiveReadoutItem[] = [
+    { label: 'OM(t)', value: formatVec(state.position), unit: 'm' },
+    { label: '||v(t)||', value: formatNum(state.speed), unit: 'm/s' },
+    { label: '||a(t)||', value: formatNum(state.accelerationNorm), unit: 'm/s²' },
+    { label: 'R_c', value: formatNum(state.curvatureRadius), unit: 'm' },
+  ];
+
   return (
-    <section className="viewer3d" aria-label="Visualisation 3D — Cinématique du point">
-      <div className="viewer3d__header">
-        <span className="viewer3d__title mono">Cinématique 3D · Trajectoire hélicoïdale</span>
-        <button type="button" className="viewer3d__header-btn" onClick={resetView}>
-          Réinitialiser la vue
-        </button>
-      </div>
-
-      <div className="viewer3d__viewport">
-        <canvas
-          ref={canvasRef}
-          className="viewer3d__canvas"
-          aria-label="Scène 3D interactive : glisser pour orienter la caméra"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
-          onWheel={handleWheel}
-        />
-        <div className="viewer3d__legend" aria-label="Légende des vecteurs 3D">
-          <span className="viewer3d__legend-item">
-            <span className="viewer3d__swatch viewer3d__swatch--trajectory" />
-            Trajectoire
-          </span>
-          <span className="viewer3d__legend-item">
-            <span className="viewer3d__swatch viewer3d__swatch--position" />
-            Position OM
-          </span>
-          <span className="viewer3d__legend-item">
-            <span className="viewer3d__swatch viewer3d__swatch--velocity" />
-            Vitesse v
-          </span>
-          <span className="viewer3d__legend-item">
-            <span className="viewer3d__swatch viewer3d__swatch--acceleration" />
-            Accélération a
-          </span>
-        </div>
-      </div>
-
-      <div className="viewer3d__controls">
+    <InteractivePanel
+      title="Cinématique 3D · Trajectoire hélicoïdale"
+      theme="dark"
+      badge="SIMULATION 3D"
+      inline={inline}
+      onReset={resetView}
+      resetLabel="Réinitialiser la vue"
+      legend={LEGEND_ITEMS}
+      readouts={readouts}
+      controls={
         <div className="viewer3d__controls-left">
           <div className="viewer3d__actions">
             <button
@@ -395,7 +387,7 @@ export function Kinematics3DViewer() {
             </button>
           </div>
 
-          <div className="viewer3d__param-grid">
+          <div className="interactive-panel__control-grid">
             <label className="viewer3d__param">
               <span className="viewer3d__param-label">
                 Instant <span className="mono">t</span> (s)
@@ -503,30 +495,18 @@ export function Kinematics3DViewer() {
             </label>
           </div>
         </div>
-
-        <dl className="viewer3d__readouts mono" aria-label="Grandeurs cinématiques calculées (SI)">
-          <div className="viewer3d__readout-row">
-            <dt>OM(t)</dt>
-            <dd>{formatVec(state.position)} m</dd>
-          </div>
-          <div className="viewer3d__readout-row">
-            <dt>||v(t)||</dt>
-            <dd>{formatNum(state.speed)} m/s</dd>
-          </div>
-          <div className="viewer3d__readout-row">
-            <dt>v(t)</dt>
-            <dd>{formatVec(state.velocity)} m/s</dd>
-          </div>
-          <div className="viewer3d__readout-row">
-            <dt>||a(t)||</dt>
-            <dd>{formatNum(state.accelerationNorm)} m/s²</dd>
-          </div>
-          <div className="viewer3d__readout-row">
-            <dt>R_c</dt>
-            <dd>{formatNum(state.curvatureRadius)} m</dd>
-          </div>
-        </dl>
-      </div>
-    </section>
+      }
+    >
+      <canvas
+        ref={canvasRef}
+        className="interactive-panel__canvas-3d"
+        aria-label="Scène 3D interactive : glisser pour orienter la caméra"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+      />
+    </InteractivePanel>
   );
 }

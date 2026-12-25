@@ -1,9 +1,14 @@
-/* Arborescence Matière — DESIGN.md §5.3 */
+/* Arborescence Matière — DESIGN.md §2.2 & §5.3 */
 
 .subject-page {
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
+}
+
+.subject-page__header {
+  padding-left: var(--space-4);
+  border-left: 3px solid var(--subject-accent);
 }
 
 .subject-page__title-row {
@@ -15,7 +20,10 @@
 }
 
 .subject-page__meta {
-  font-size: 0.875rem;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.8125rem;
   color: var(--text-muted);
 }
 
@@ -33,7 +41,7 @@
 
 .theme-section__title {
   padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--subject-accent-border);
 }
 
 .chapter-list {
@@ -72,10 +80,11 @@
   font-weight: 500;
   color: var(--text-primary);
   line-height: 1.4;
+  overflow-wrap: break-word;
 }
 
 .chapter-row:hover .chapter-row__title {
-  color: var(--accent);
+  color: var(--subject-accent);
 }
 
 .chapter-row__badges {
@@ -88,6 +97,7 @@
   font-size: 0.8125rem;
   color: var(--text-muted);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 @media (min-width: 768px) {

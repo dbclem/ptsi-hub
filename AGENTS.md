@@ -22,17 +22,19 @@ Chaque demande ou ticket doit être routé vers un unique agent selon sa nature 
 | Entretien de cadrage amont, exploration, arbitrages V1/V2 | `brainstorming` | `.agents/brainstorming.md` | `BRAINSTORM.md`, `PRODUCT_BRIEF.md` |
 | Cadrage produit, découpage MVP, création/priorisation de tickets | `ceo-product` | `.agents/ceo-product.md` | `SPEC.md`, `TASKS.md` |
 | Direction artistique, UI/UX, système de design, tokens | `art-director` | `.agents/art-director.md` | `DESIGN.md` |
-| Implémentation UI, composants, intégration (1 ticket à la fois) | `frontend-dev` | `.agents/frontend-dev.md` | Code frontend, statut du ticket dans `TASKS.md` |
-| Modèles mathématiques/physiques, formules, solveurs, tests numériques | `sim-engineer` | `.agents/sim-engineer.md` | Modules de calcul/tests numériques, statut du ticket dans `TASKS.md` |
+| Implémentation UI applicative, pages, routage, données, intégration générique (1 ticket à la fois) | `frontend-dev` | `.agents/frontend-dev.md` | Code frontend applicatif (hors `src/sim/` et panneaux `viz`), statut du ticket dans `TASKS.md` |
+| Rédaction pédagogique de cours (Markdown/LaTeX), spécification de visuels utiles | `course-author` | `.agents/course-author.md` | Contenu `content/cours/`, statut du ticket dans `TASKS.md` |
+| Modèles mathématiques/physiques purs, formules, solveurs, tests numériques (1 ticket à la fois) | `sim-engineer` | `.agents/sim-engineer.md` | Modules de calcul purs (`src/sim/`) et tests numériques, statut du ticket dans `TASKS.md` |
+| Panneaux de visualisations et simulations interactives temps réel consommant `src/sim/` (1 ticket à la fois) | `viz-engineer` | `.agents/viz-engineer.md` | Panneaux interactifs (`src/components/viz/`, `interactiveRegistry`), marqueurs `:::interactive` dans `content/cours/` sur ticket explicite, statut du ticket dans `TASKS.md` |
 | Audit de conformité (`SPEC.md` + `DESIGN.md`), validation, rapport de bugs | `qa-reviewer` | `.agents/qa-reviewer.md` | `QA_REPORT.md`, statut de validation dans `TASKS.md` |
 
 ### Ordre standard d'exécution
-`brainstorming.md` -> `PRODUCT_BRIEF.md` -> `ceo-product.md` -> `SPEC.md` & `TASKS.md` -> `art-director.md` -> `frontend-dev.md` / `sim-engineer.md` -> `qa-reviewer.md`.
+`brainstorming.md` -> `PRODUCT_BRIEF.md` -> `ceo-product.md` -> `SPEC.md` & `TASKS.md` -> `art-director.md` -> `course-author.md` / `sim-engineer.md` / `viz-engineer.md` / `frontend-dev.md` -> `qa-reviewer.md`.
 
 1. `brainstorming` mène l'entretien étape par étape dans `BRAINSTORM.md` et produit `PRODUCT_BRIEF.md`.
 2. `ceo-product` traduit `PRODUCT_BRIEF.md` en `SPEC.md` et découpe `TASKS.md`.
 3. `art-director` définit `DESIGN.md` à partir de `SPEC.md`.
-4. `sim-engineer` et `frontend-dev` traitent leurs tickets assignés dans `TASKS.md` (**1 ticket à la fois**).
+4. `course-author`, `sim-engineer`, `viz-engineer` et `frontend-dev` traitent leurs tickets assignés dans `TASKS.md` (**1 ticket à la fois**). Pour une visualisation/simulation interactive : `sim-engineer` implémente les calculs purs dans `src/sim/`, `frontend-dev` fournit le cadre générique `InteractivePanel` et l'intégration Markdown, et `viz-engineer` implémente les panneaux temps réel consommant `src/sim/` et enregistrés dans `interactiveRegistry`.
 5. `qa-reviewer` vérifie les livrables et consigne le verdict dans `QA_REPORT.md`.
 
 ---

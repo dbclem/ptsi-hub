@@ -6,7 +6,10 @@ import './styles/base.css';
 import './styles/home.css';
 import './styles/subject.css';
 import './styles/chapter.css';
+import './styles/interactive.css';
 import './styles/viewer3d.css';
+import './styles/search.css';
+import './styles/admin.css';
 import { App } from './App';
 
 createRoot(document.getElementById('root')!).render(

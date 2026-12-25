@@ -56,15 +56,36 @@
 
 ---
 
-## 6. Vision V1 vs V2
+## 6. Vision V1, V2 et V3
 
-- **V1 (indispensable — Piste A)** :
+- **V1 (livrée et validée `PASS`)** :
   - Accueil enrichi (matières + derniers chapitres publiés/mis à jour).
   - Arborescence modulable **Matières > Thèmes > Chapitres** (Maths, Physique, SI par défaut + extensibilité vers annexes).
   - Ouverture directe d'un chapitre avec lecture intégrée sur le site (`Cours`, `Fiche de révision`, `Proofs of method`), téléchargements (`Anki`, `PDF`) et intégration d'au moins un espace visuel interactif / 3D en code.
   - Sommaire latéral droit sur ordinateur + expérience mobile adaptée/allégée à partir d'un catalogue unique.
-  - Alimentation itérative et simple côté auteur via fichiers structurés dans le dépôt (zéro authentification ni back-office web en V1).
-- **V2 (reporté)** :
-  - Interface d'édition/administration protégée directement depuis le site (ajout/modification de matières, thèmes, chapitres, textes et fichiers avec authentification auteur).
-  - Recherche globale transversale et vues filtrées par type de ressource (ex. tous les paquets Anki, tous les espaces interactifs).
-  - Ouverture éventuelle à plusieurs auteurs / contributions partagées.
+  - Alimentation itérative côté auteur via fichiers structurés dans le dépôt (zéro authentification ni back-office web en V1).
+
+- **V2 (cadrée — `Piste V2-A` en 2 jalons, budget `0 €`)** :
+  - **Problème résolu** : combinaison **Piste A** (fluidifier l'alimentation côté auteur directement depuis le site) et **Piste B** (accélérer l'accès aux ressources côté lecteur dans un catalogue qui grandit).
+  - **Modèle & supports** :
+    - **Auteur unique** (un seul compte éditeur protégé, aucune création de compte publique ; consultation partagée 100 % libre en lecture seule).
+    - **Consultation, recherche & vues filtrées** : pleinement utilisables sur **Desktop et Mobile**.
+    - **Édition / administration** : complète et poussée sur **Desktop** ; sur **Mobile**, possibilité d'ajouter des éléments (matières, thèmes, chapitres, cours, ressources) et d'effectuer des modifications allégées.
+  - **Jalon 2.1 — Recherche globale & Vues filtrées (Lecteur)** :
+    - Recherche globale sur **titres** (matières, thèmes, chapitres, sections) et **mots-clés** (pas de recherche plein texte dans le corps des cours).
+    - Vues filtrées transversales par **type de ressource** (`Anki`, `PDF`, `Fiche de révision`, `Proofs of method`, `Espace 3D`) combinables avec un filtre par **matière**.
+    - Accès permanent depuis n'importe quelle page ; ergonomie entre `L1` (champ en en-tête + page « Ressources » dédiée) et `L2` (palette modale combinée) à tester/valider en conception.
+  - **Jalon 2.2 — Espace `/admin` protégé & stockage/BDD gratuits (Auteur)** :
+    - Accès discret (`Piste A2`) via route `/admin` (ou lien discret en pied de page, sans bouton de connexion proéminent pour les élèves) ; toute la gestion se fait exclusivement dans `/admin` (pas de raccourci contextuel sur les pages publiques).
+    - Gestion complète (création, modification, suppression) des matières, thèmes, chapitres et mots-clés de recherche.
+    - Édition des textes (`Cours`, `Fiche de révision`, `Proofs of method`) avec **prévisualisation en direct** (dont formules mathématiques) sur Desktop ; ajout et édition allégée sur Mobile.
+    - Statut **Brouillon / Publié** : un chapitre en brouillon reste invisible en consultation publique jusqu'à publication.
+    - Ajout, remplacement et suppression des fichiers téléchargeables (`.apkg`, `.pdf`) et rattachement/détachement d'un espace interactif 3D existant (les modules 3D restent développés en code).
+    - Publication quasi instantanée via hébergement + base de données/stockage gratuits (`Piste C2`, budget strictement **0 €**, quotas gratuits à surveiller à l'usage), avec raccordement de la recherche et des vues filtrées sur le catalogue dynamique.
+    - Maintien strict de l'exclusion des TD et évaluations de professeurs (droits d'auteur).
+
+- **V3 (reporté)** :
+  - Ouverture multi-auteurs / contributions partagées.
+  - Recherche plein texte dans le corps des cours, fiches et *proofs of method*.
+  - Option de liens externes pour fichiers très volumineux si les quotas gratuits `C2` sont atteints.
+  - Raccourci contextuel d'édition directement sur les pages publiques.
